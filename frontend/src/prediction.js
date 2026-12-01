@@ -1,13 +1,27 @@
-/**
- * Punto di integrazione del modello. Sostituire la fixture con la chiamata
- * al servizio di inferenza e mappare lo schema della scheda sulla pipeline finale.
- * Baseline contiene numeri, stringhe e null per i dati mancanti.
- */
 export async function predict(baseline) {
-  if (![baseline.age, baseline.eosinophils].every(Number.isFinite) || !baseline.sex) {
-    throw new Error('Dati basali obbligatori mancanti.')
+  const started = performance.now()
+  const elapsed = () => Math.round(performance.now() - started)
+  console.info('[DEEP] Invio della richiesta di predizione')
+  let response
+  try {
+    response = await fetch('/api/predict', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(baseline),
+      cache: 'no-store',
+    })
+  } catch (error) {
+    console.warn(`[DEEP] Connessione al backend fallita dopo ${elapsed()} ms`)
+    throw error
   }
-
-  return { mode: 'demo', predictedClass: 1, model: 'Simulatore DEEP' }
+  console.info(`[DEEP] Risposta HTTP ${response.status} ricevuta in ${elapsed()} ms`)
+  if (!response.ok) {
+    throw new Error('Predizione non disponibile.')
+  }
+  const result = await response.json()
+  if (![0, 1].includes(result.predictedClass) || typeof result.model !== 'string') {
+    throw new Error('Esito della predizione non valido.')
+  }
+  return result
 }
 

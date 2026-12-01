@@ -1,8 +1,15 @@
 import React, { useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { demoValues, sections, toBaseline } from './fields'
+import { allFields, demoValues, isFieldVisible, sections, toBaseline } from './fields'
 import { predict } from './prediction'
 import './styles.css'
+
+const patientCases = import.meta.env.MODE === 'patient-demo'
+  ? import.meta.glob('./patient-cases.local.json', { eager: true, import: 'default' })['./patient-cases.local.json'] ?? []
+  : []
+const exampleCases = patientCases.length
+  ? patientCases
+  : [{ label: 'Carica caso fittizio', values: demoValues }]
 
 function Icon({ name, size = 20 }) {
   const paths = {
@@ -16,11 +23,28 @@ function Icon({ name, size = 20 }) {
 }
 
 function Field({ field, value, update }) {
-  const { key, label, options, type, required, integer, min, max, unit, hint } = field
+  const { key, label, options, inline, type, required, integer, min, max, unit, hint } = field
   const common = {
     id: key, name: key, value: value ?? '', required,
     onChange: (event) => update(key, event.target.value),
     'aria-describedby': unit ? key + '-unit' : hint ? key + '-hint' : undefined,
+  }
+  if (inline) {
+    const choices = required ? options : [...options, ['', 'Non rilevato']]
+    return (
+      <fieldset className="choice-field">
+        <legend>{label}{required && <span className="required" aria-hidden="true"> *</span>}</legend>
+        <div className="choices">
+          {choices.map(([code, name]) => (
+            <label key={code}>
+              <input className="visually-hidden" type="radio" name={key} value={code}
+                required={required} checked={(value ?? '') === code} onChange={() => update(key, code)} />
+              <span>{name}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+    )
   }
   return (
     <div className="field" data-filled={Boolean(value?.trim())}>
@@ -42,7 +66,29 @@ function Field({ field, value, update }) {
   )
 }
 
+function FieldGroup({ group, values, update, pending, primary }) {
+  const fields = group.fields.filter((field) => isFieldVisible(field, values))
+  const filled = fields.filter(({ key }) => values[key]?.trim()).length
+  const controls = (
+    <fieldset disabled={pending} className="fields" aria-label={group.title}>
+      {fields.map((field) => <Field key={field.key} field={field} value={values[field.key]} update={update} />)}
+    </fieldset>
+  )
+  if (primary) return controls
+
+  return (
+    <details className="field-group" onInvalidCapture={(event) => { event.currentTarget.open = true }}>
+      <summary>
+        <span>{group.title}</span>
+        {filled > 0 && <small>{filled} compilati</small>}
+      </summary>
+      {controls}
+    </details>
+  )
+}
+
 function Result({ result, pending, error, titleRef, reset }) {
+  const exceedsThreshold = result?.predictedClass === 1
   return (
     <aside className="result" data-ready={Boolean(result)} aria-labelledby="result-title">
       <div className="result-head">
@@ -51,25 +97,38 @@ function Result({ result, pending, error, titleRef, reset }) {
       </div>
       <div className="result-body" aria-live="polite" aria-busy={pending}>
         {error ? <p className="error">{error}</p> : pending ? (
-          <p>Simulazione in corso…</p>
+          <p>Predizione in corso…</p>
         ) : result ? (
-          <div className="result-value">
-            <span className="result-status">Esito dimostrativo</span>
-            <strong>{result.predictedClass === 1 ? 'Superamento simulato' : 'Nessun superamento simulato'}</strong>
-            <p>Esito fisso di esempio, indipendente dai valori inseriti.</p>
+          <div className="result-value" data-exceeds={exceedsThreshold}>
+            <strong>{exceedsThreshold ? 'Eosinofili previsti oltre soglia' : 'Eosinofili previsti entro soglia'}</strong>
+            <p>{exceedsThreshold
+              ? 'Il modello prevede almeno una visita con una conta di eosinofili sopra la soglia.'
+              : 'Il modello prevede che la conta degli eosinofili resti entro la soglia in tutte le visite considerate.'}</p>
+            <dl className="result-threshold">
+              <dt>Soglia di riferimento</dt>
+              <dd><b>0,8</b> × 10³ cellule/µL</dd>
+            </dl>
           </div>
         ) : (
           <div className="result-value">
             <strong>In attesa dei dati</strong>
-            <p>Completa la scheda basale ed esegui la simulazione per vedere un esempio di esito.</p>
+            <p>Completa la scheda basale per ottenere un esito dal modello.</p>
           </div>
         )}
       </div>
       <dl className="result-meta">
-        <div><dt>Soglia del target</dt><dd>&gt; 0,8 × 10³ cellule/µL</dd></div>
-        <div><dt>Periodo</dt><dd>Durante il trattamento</dd></div>
-        <div><dt>Modello</dt><dd>{result?.model ?? 'Da collegare'}</dd></div>
+        {!result && <div><dt>Soglia di riferimento</dt><dd>0,8 × 10³ cellule/µL</dd></div>}
+        <div><dt>Visite considerate</dt><dd>Da T0 a T4</dd></div>
+        <div><dt>Modello</dt><dd>{result?.model ?? 'LinearSVC'}</dd></div>
       </dl>
+      {result && (
+        <div className="result-next" data-exceeds={exceedsThreshold}>
+          <h3>{exceedsThreshold ? 'Rivalutare la somministrazione di dupilumab' : 'Valutazione del dupilumab'}</h3>
+          <p>{exceedsThreshold
+            ? 'Lo specialista valuta il superamento previsto della soglia insieme al quadro clinico prima di decidere sulla somministrazione.'
+            : 'Lo specialista valuta l’indicazione al dupilumab in base al quadro clinico complessivo.'}</p>
+        </div>
+      )}
       {result && <div className="result-actions"><button type="button" className="secondary" onClick={reset}>Apri una nuova scheda</button></div>}
       <p className="result-note"><Icon name="info" size={16} />Prototipo per la ricerca</p>
     </aside>
@@ -87,8 +146,9 @@ function App() {
   const direction = useRef('forward')
   const section = sections[step]
   const lastStep = step === sections.length - 1
-  const totalFields = sections.reduce((total, item) => total + item.fields.length, 0)
-  const filledFields = Object.values(values).filter((value) => value.trim()).length
+  const visibleFields = allFields.filter((field) => isFieldVisible(field, values))
+  const totalFields = visibleFields.length
+  const filledFields = visibleFields.filter(({ key }) => values[key]?.trim()).length
 
   function navigate(index) {
     direction.current = index < step ? 'backward' : 'forward'
@@ -123,7 +183,7 @@ function App() {
       setResult(await predict(toBaseline(values)))
       resultTitle.current?.focus()
     } catch {
-      setError('Simulazione non riuscita. Verifica i dati e riprova.')
+      setError('Predizione non disponibile. Verifica i dati e che il server DEEP sia attivo, poi riprova.')
     } finally {
       setPending(false)
     }
@@ -141,11 +201,15 @@ function App() {
       </header>
       <main className="shell" id="main" tabIndex="-1">
         <div className="intro" data-enter>
-          <div><h1>Scheda di valutazione</h1><p>Simula la predizione di eosinofilia durante il trattamento con dupilumab. Usa solo dati fittizi.</p></div>
+          <div><h1>Scheda di valutazione</h1><p>{patientCases.length
+            ? 'Carica un caso di esempio. Il target nel nome è l’esito osservato nel dataset.'
+            : 'Prova il modello di predizione dell’eosinofilia del progetto DEEP. Usa solo dati fittizi.'}</p></div>
           <div className="intro-actions">
-            <button type="button" className="secondary" disabled={pending} onClick={() => replaceValues({ ...demoValues })}>
-              <Icon name="sheet" size={17} /> Carica caso fittizio
-            </button>
+            {exampleCases.map(({ label, values: exampleValues }) => (
+              <button key={label} type="button" className="secondary" disabled={pending} onClick={() => replaceValues({ ...exampleValues })}>
+                <Icon name="sheet" size={17} /> {label}
+              </button>
+            ))}
           </div>
         </div>
         <div className="workspace">
@@ -167,13 +231,11 @@ function App() {
               <div className="form-content" key={step} data-direction={direction.current}>
                 <h2 id="section-title" tabIndex="-1" ref={setHeading}>{section.title}</h2>
                 <p>{section.description}</p>
-                <fieldset disabled={pending} className="fields" aria-label={section.title}>
-                  {section.fields.map((field) => (
-                    <Field key={field.key} field={field} value={values[field.key]}
-                      update={(key, value) => replaceValues({ ...values, [key]: value })} />
-                  ))}
-                </fieldset>
-                {section.fields.some(({ required }) => required) && <p className="required-note">* Campi obbligatori per la demo</p>}
+                {section.groups.map((group, index) => (
+                  <FieldGroup key={group.title} group={group} values={values} pending={pending} primary={index === 0}
+                    update={(key, value) => replaceValues({ ...values, [key]: value })} />
+                ))}
+                {section.groups[0].fields.some(({ required }) => required) && <p className="required-note">* Campi obbligatori per la demo</p>}
               </div>
               <div className="actions">
                 <div className="completion">
@@ -182,7 +244,7 @@ function App() {
                 </div>
                 {step > 0 && <button type="button" className="secondary" disabled={pending} onClick={() => navigate(step - 1)}>Indietro</button>}
                 <button type="submit" className="primary" disabled={pending}>
-                  {pending ? 'Simulazione in corso…' : lastStep ? 'Esegui simulazione' : 'Continua'}
+                  {pending ? 'Predizione in corso…' : lastStep ? 'Esegui predizione' : 'Continua'}
                   <Icon name={lastStep ? 'pulse' : 'arrow'} size={18} />
                 </button>
               </div>
