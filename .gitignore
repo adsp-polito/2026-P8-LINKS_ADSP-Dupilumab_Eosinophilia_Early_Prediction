@@ -14,4 +14,5 @@ __pycache__/
 .venv/
 *.egg-info/
 reports/numeric_distributions/riepilogo.csv
-Notebooks/src/credentials.json
+Notebooks/src/Binary_Task/credentials.json
+Notebooks/src/Temporal_Task/credentials_temporal.json
