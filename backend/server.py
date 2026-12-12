@@ -1,8 +1,10 @@
 """Serve the DEEP frontend and its local inference endpoint."""
 import argparse
+import csv
 import json
 import logging
 import math
+import os
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -11,9 +13,11 @@ from uuid import uuid4
 
 import pandas as pd
 from joblib import load
+from Notebooks.src.Temporal_Task.Final_Models.tabpfn_temporal import TemporalPredictor
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MODEL = ROOT / "backend/artifacts/linear_svc.joblib"
+TEMPORAL_CSV = ROOT / "Datasets/Processed/Dataset Dupilumab Temporal - T_total.csv"
 MAX_REQUEST_BYTES = 8192
 LOGGER = logging.getLogger("deep.predict")
 
@@ -92,9 +96,39 @@ def baseline_frame(payload):
     return pd.DataFrame([row])
 
 
+def demo_cohort(path):
+    with path.open(encoding="utf-8-sig", newline="") as source:
+        rows = csv.DictReader(source)
+        if "ID" not in (rows.fieldnames or []):
+            raise ValueError("ID assente nel dataset temporale.")
+        patient_ids = {(row["ID"] or "").strip() for row in rows}
+        return {"patientCount": len(patient_ids - {""})}
+
+
+def temporal_request(payload):
+    if not isinstance(payload, dict) or set(payload) != {"baseline", "visits"}:
+        raise ValueError("Richiesta temporale non valida.")
+    baseline = baseline_frame(payload["baseline"])
+    visits = payload["visits"]
+    if not isinstance(visits, list) or len(visits) > 48:
+        raise ValueError("Storico delle visite non valido.")
+    history = []
+    for visit in visits:
+        if not isinstance(visit, dict) or set(visit) != {"month", "eosinophils"}:
+            raise ValueError("Visita non valida.")
+        month, eos = visit["month"], visit["eosinophils"]
+        if any(type(value) not in (int, float) or not math.isfinite(value) or value < 0
+               for value in (month, eos)) or (history and month <= history[-1][0]):
+            raise ValueError("Valori o ordine delle visite non validi.")
+        history.append((month, eos))
+    return baseline, history
+
+
 class Handler(SimpleHTTPRequestHandler):
-    def __init__(self, *args, pipeline, **kwargs):
+    def __init__(self, *args, pipeline, cohort=None, temporal=None, **kwargs):
         self.pipeline = pipeline
+        self.cohort = cohort
+        self.temporal = temporal
         super().__init__(*args, **kwargs)
 
     def log_message(self, _format, *_args):
@@ -110,7 +144,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(content)
 
     def do_POST(self):
-        if self.path != "/api/predict":
+        if self.path not in {"/api/predict", "/api/predict/temporal"}:
             return self.send_json(404, {"error": "Endpoint sconosciuto."})
         request_id = uuid4().hex[:8]
         started = perf_counter()
@@ -132,9 +166,23 @@ class Handler(SimpleHTTPRequestHandler):
             if not 0 < size <= MAX_REQUEST_BYTES:
                 return reply(413, {"error": "Dimensione della scheda non consentita."}, "Dimensione non consentita")
             self.connection.settimeout(5)
-            frame = baseline_frame(json.loads(self.rfile.read(size)))
+            payload = json.loads(self.rfile.read(size))
+            if self.path == "/api/predict/temporal":
+                frame, visits = temporal_request(payload)
+            else:
+                frame = baseline_frame(payload)
         except (ValueError, OverflowError, TimeoutError):
             return reply(400, {"error": "Scheda basale non valida. Verifica i valori inseriti."}, "Validazione fallita")
+
+        if self.path == "/api/predict/temporal":
+            if self.temporal is None:
+                return reply(503, {"error": "Motore temporale non disponibile."}, "Motore temporale assente")
+            try:
+                result = self.temporal.predict(frame, visits)
+            except Exception as error:
+                return reply(503, {"error": "Previsione temporale non disponibile."},
+                             f"Inferenza temporale fallita ({type(error).__name__})")
+            return reply(200, result, "Inferenza temporale completata")
 
         LOGGER.info("[%s] Dati validati, inferenza LinearSVC avviata", request_id)
         inference_started = perf_counter()
@@ -145,6 +193,16 @@ class Handler(SimpleHTTPRequestHandler):
         inference_ms = (perf_counter() - inference_started) * 1000
         reply(200, {"predictedClass": predicted_class, "model": "LinearSVC"},
               f"Inferenza completata in {inference_ms:.0f} ms")
+
+    def do_GET(self):
+        if self.path != "/api/demo/cohort":
+            return super().do_GET()
+        port = self.server.server_port
+        if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
+            return self.send_json(403, {"error": "Host non autorizzato."})
+        if self.cohort is None:
+            return self.send_json(503, {"error": "Coorte storica non disponibile."})
+        return self.send_json(200, self.cohort)
 
     def list_directory(self, path):
         self.send_error(404)
@@ -164,7 +222,14 @@ def main():
     if not args.model.is_file():
         parser.exit(1, "Artefatto assente. Esegui python -m backend.train dalla radice del progetto.\n")
     pipeline = load(args.model)
-    handler = partial(Handler, pipeline=pipeline, directory=str(frontend))
+    os.environ.setdefault("TABPFN_NO_BROWSER", "true")
+    try:
+        cohort = demo_cohort(TEMPORAL_CSV)
+    except (OSError, ValueError, UnicodeError):
+        LOGGER.warning("Coorte demo non disponibile.")
+        cohort = None
+    handler = partial(Handler, pipeline=pipeline, cohort=cohort,
+                      temporal=TemporalPredictor(TEMPORAL_CSV), directory=str(frontend))
     with ThreadingHTTPServer(("127.0.0.1", args.port), handler) as server:
         print(f"DEEP disponibile su http://127.0.0.1:{server.server_port}", flush=True)
         try:

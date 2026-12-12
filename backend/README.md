@@ -15,6 +15,10 @@ Il training legge il CSV elaborato in `Datasets/Processed/` ed esporta `backend/
 
 ## Avvio della demo
 
+Per abilitare la previsione temporale, installa `tabpfn==10.3.0` nell'ambiente Python del server e completa prima il download dei pesi di TabPFN-3.5-Fast. Per l'accesso in modalità headless configura `TABPFN_TOKEN` nell'ambiente se richiesto dalla tua installazione.
+
+`POST /api/predict/temporal` usa il modello in `Notebooks/src/Temporal_Task/Final_Models/tabpfn_temporal.py`. Alla prima richiesta prepara il contesto dal CSV temporale locale e mantiene il modello in memoria. Predice la mediana del delta a ogni passo (3, 6, 9 e 12 mesi dall'ultima misura) e ricalcola le feature storiche dopo ciascun passo. Le altre covariate rimangono ai valori basali. Nel CSV, l'intervallo usato per il contesto è quello osservato, mentre durante la simulazione è fissato dal calendario. La soglia temporale è 0,50. La qualità della traiettoria ricorsiva resta da valutare sugli esiti osservati.
+
 ```powershell
 python -m backend.server
 ```

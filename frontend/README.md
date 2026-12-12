@@ -1,29 +1,17 @@
-# DEEP · Frontend
+# DEEP · Demo locale
 
-Scheda React per provare la predizione dell’eosinofilia del progetto DEEP con dati fittizi.
-
-```sh
-npm ci
-npm run build
-```
-
-`npm run build` produce il frontend statico in `dist/`. Dalla radice del repository, avvia `python -m backend.server` nell’ambiente Python del progetto e apri http://127.0.0.1:8000. Le istruzioni per addestrare ed esportare il modello sono nel [README del backend](../backend/README.md).
-
-Il pulsante **Carica caso fittizio** compila la scheda con valori sintetici. **Esegui predizione** invia i valori al backend locale e mostra la classe restituita da LinearSVC. I valori restano in memoria. **Apri una nuova scheda** li azzera.
-
-I 32 campi di `src/fields.js` corrispondono alle colonne basali del set C di LinearSVC. La funzione `predict(baseline)` invia numeri, stringhe e `null` a `POST /api/predict`. Il server converte i valori nei tipi attesi dalla pipeline e restituisce `{ predictedClass, model }`.
-
-Il Checkpoint 2 descrive i follow-up entro 12 mesi dal basale. La definizione del target in `target_definition.ipynb` include anche il superamento della soglia a T0.
-
-## Esempi paziente locali
-
-La modalità `patient-demo` include i casi in `src/patient-cases.local.json`. Il suffisso del nome di ogni caso indica il target osservato. Il modello riceve i soli campi basali.
-
-Dalla radice del repository su Windows:
+Dalla radice del repository, con l’ambiente Python del progetto attivo:
 
 ```powershell
-npm --prefix frontend run build -- --mode patient-demo --outDir .taste-skill/patient-dist
-.\.venv\Scripts\python.exe -m backend.server --port 8001 --frontend frontend/.taste-skill/patient-dist
+npm --prefix frontend ci
+npm --prefix frontend run build
+python -m backend.server
 ```
 
-Aprire http://127.0.0.1:8001. Questa build contiene i valori dei casi forniti e va tenuta locale. La build standard include il caso sintetico.
+Apri http://127.0.0.1:8000. Se l’artefatto LinearSVC manca, segui le istruzioni nel [README del backend](../backend/README.md).
+
+L’accesso demo seleziona la vista Medico o Resource manager. Usa il caso fittizio per completare la scheda, eseguire LinearSVC e salvare un piano in attesa. Approva il piano e passa al gestionale per verificare il fabbisogno aggiornato. Puoi registrare visite di follow-up nella scheda della sessione.
+
+Il modello binario usa i 32 campi del set C. Il grafico temporale usa TabPFN-3.5-Fast, con visite simulate ogni tre mesi. Il modello si carica alla prima richiesta. Un follow-up registrato aggiorna la traiettoria. La spiegazione SHAP è dimostrativa. Le schede, le approvazioni, gli ordini e le consegne restano in memoria e si azzerano quando ricarichi la pagina.
+
+Il server ricava il numero di ID distinti dal CSV temporale e restituisce solo il conteggio tramite `GET /api/demo/cohort`. La demo considera la coorte storica approvata e assegna un’unità al mese per paziente. Scorte iniziali, consegne e piani sono simulati. Il selettore dei ruoli è una funzione dimostrativa della stessa sessione.
