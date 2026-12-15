@@ -69,12 +69,6 @@ export const sections = [
   },
 ]
 
-export const demoValues = {
-  age: '48', sex: 'F', weight: '68', height: '169', smoking: '0',
-  priorBiologic: '0', eosinophils: '0.42', neutrophils: '3.8',
-  lymphocytes: '1.9', totalIge: '85', act: '21', nps: '5', ncs: '2',
-}
-
 export const allFields = sections.flatMap(({ groups }) => groups.flatMap(({ fields }) => fields))
 
 export function isFieldVisible(field, values) {
@@ -86,5 +80,15 @@ export function toBaseline(values) {
     const value = isFieldVisible(field, values) ? values[field.key]?.trim() : undefined
     return [field.key, value ? (field.type === 'number' ? Number(value) : value) : null]
   }))
+}
+
+// The temporal API uses T0 eosinophils to seed the history and current covariates for inference.
+export function temporalInput(values, visits = []) {
+  const current = visits.at(-1)?.values
+  const { age, sex, height, smoking, occupation, eosinophils } = values
+  return {
+    baseline: toBaseline(current ? { ...current, age, sex, height, smoking, occupation, eosinophils } : values),
+    visits: visits.map(({ month, value }) => ({ month, eosinophils: value })),
+  }
 }
 

@@ -9,7 +9,6 @@ from .preprocessing import BASELINE_DATASET, baseline_features
 
 class LinearExplanation:
     def __init__(self, pipeline, fields, dataset=BASELINE_DATASET):
-        self.transform = pipeline[:-1]
         self.model = pipeline["model"]
         if list(self.model.classes_) != [0, 1]:
             raise ValueError("Classi LinearSVC non supportate.")
@@ -18,7 +17,7 @@ class LinearExplanation:
                    if name in ("num_cont", "num_discr", "ord") for col in cols]
         raw = pd.read_csv(dataset, usecols=list(fields.values()))
         background = baseline_features(raw, pre.feature_names_in_, numeric)
-        self.mean = np.asarray(self.transform.transform(background), dtype=float).mean(axis=0)
+        self.mean = np.asarray(pipeline[:-1].transform(background), dtype=float).mean(axis=0)
         self.base = float(self.model.decision_function(self.mean[None, :])[0])
         self.size = len(background)
         self.fields = fields
@@ -39,9 +38,8 @@ class LinearExplanation:
         if set(self.keys) != set(fields) or not np.isfinite(self.base):
             raise ValueError("Riferimento SHAP non valido.")
 
-    def explain(self, frame):
-        encoded = np.asarray(self.transform.transform(frame), dtype=float)
-        score = float(self.model.decision_function(encoded)[0])
+    def explain(self, frame, encoded, score):
+        encoded = np.asarray(encoded, dtype=float)
         # For a linear model, phi_j = w_j * (x_j - E[X_j]).
         effects = self.model.coef_[0] * (encoded[0] - self.mean)
         grouped = dict.fromkeys(self.fields, 0.0)

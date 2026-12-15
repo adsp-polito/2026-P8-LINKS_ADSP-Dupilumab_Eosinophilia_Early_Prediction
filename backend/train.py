@@ -17,10 +17,9 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.svm import LinearSVC
 
 from .preprocessing import BASELINE_DATASET, MultiColumnBinarizer, baseline_features
+from .binary_target import MODEL, TARGET, WORKBOOK, training_target
 
-ROOT = Path(__file__).resolve().parents[1]
 DATASET = BASELINE_DATASET
-MODEL = ROOT / "backend/artifacts/linear_svc.joblib"
 
 linear_continuous_cols = [
     "Peso (kg)",
@@ -87,10 +86,12 @@ def smotenc_resample(X, y, fattore, random_state):
     ).fit_resample(X, y)
 
 
-def train(dataset=DATASET):
+def train(dataset=DATASET, workbook=WORKBOOK):
     raw = pd.read_csv(dataset)
     X_linear = baseline_features(raw, linear_features, linear_numeric)
-    y_linear = raw["TARGET"].astype(int)
+    outcomes = training_target(X_linear, workbook)
+    X_linear = X_linear.loc[outcomes.notna()].reset_index(drop=True)
+    y_linear = outcomes.dropna().astype(int).reset_index(drop=True)
 
     linear_pre = ColumnTransformer([
         ("num_cont", make_pipeline(SimpleImputer(strategy="mean"), StandardScaler()), linear_continuous_cols),
@@ -127,12 +128,14 @@ def train(dataset=DATASET):
     return X_linear, y_linear, linear_pipeline
 
 
-def export(dataset, destination):
-    features, _, training_pipeline = train(dataset)
+def export(dataset, destination, workbook=WORKBOOK):
+    features, labels, training_pipeline = train(dataset, workbook)
+    print(f"T0–T{TARGET['lastVisit']}: {len(labels)} schede, {labels.sum()} positive")
     inference_pipeline = Pipeline([
         (name, training_pipeline.named_steps[name])
         for name in ("pre", "post", "model")
     ])
+    inference_pipeline.binary_target_ = TARGET.copy()
     destination.parent.mkdir(parents=True, exist_ok=True)
     staged = destination.with_name(f".{destination.name}.{uuid4().hex}.tmp")
     try:
@@ -150,9 +153,10 @@ def export(dataset, destination):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", type=Path, default=DATASET)
+    parser.add_argument("--workbook", type=Path, default=WORKBOOK)
     parser.add_argument("--output", type=Path, default=MODEL)
     args = parser.parse_args()
-    export(args.dataset, args.output)
+    export(args.dataset, args.output, args.workbook)
     print(f"Pipeline salvata in {args.output}")
 
 

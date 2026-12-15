@@ -5,7 +5,7 @@ from joblib import load
 
 from backend.explanation import LinearExplanation
 from backend.preprocessing import BASELINE_DATASET, baseline_features
-from backend.server import CODE_FIELDS, DEFAULT_MODEL, NUMERIC_FIELDS, TEXT_FIELDS, baseline_frame
+from backend.server import CODE_FIELDS, DEFAULT_MODEL, NUMERIC_FIELDS, TEXT_FIELDS, baseline_frame, binary_prediction
 
 
 @unittest.skipUnless(DEFAULT_MODEL.exists() and BASELINE_DATASET.exists(), "Local DEEP files required")
@@ -16,11 +16,16 @@ class ExplanationTest(unittest.TestCase):
         cls.fields = {**NUMERIC_FIELDS, **TEXT_FIELDS, **{k: c for k, (c, _) in CODE_FIELDS.items()}}
         cls.explainer = LinearExplanation(cls.pipeline, cls.fields)
 
+    def explain(self, frame):
+        predicted, encoded, score = binary_prediction(self.pipeline, frame)
+        self.assertEqual(predicted, self.pipeline.predict(frame)[0])
+        return self.explainer.explain(frame, encoded, score)
+
     def test_patient_score(self):
         scores = []
         for eos in [0.1, 1.2]:
             frame = baseline_frame(dict(age=48, sex="F", eosinophils=eos))
-            result = self.explainer.explain(frame)
+            result = self.explain(frame)
             items = result["contributions"]
             self.assertEqual(len(items), 32)
             self.assertEqual({i["key"] for i in items}, set(self.fields))
@@ -36,7 +41,7 @@ class ExplanationTest(unittest.TestCase):
         reference = baseline_features(raw, self.pipeline.feature_names_in_,
                                       [*NUMERIC_FIELDS.values(), CODE_FIELDS["smoking"][0]])
         mean = self.pipeline.decision_function(reference).mean()
-        result = self.explainer.explain(frame)
+        result = self.explain(frame)
         self.assertAlmostEqual(mean, result["baseValue"])
         for item in result["contributions"]:
             column = self.fields[item["key"]]

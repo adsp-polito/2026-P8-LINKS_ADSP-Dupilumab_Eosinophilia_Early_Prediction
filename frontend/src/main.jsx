@@ -1,91 +1,21 @@
 import { LanguageProvider, useLanguage } from './language'
 import React, { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { demoValues, isFieldVisible, sections, toBaseline } from './fields'
-import { predict, predictTemporal } from './prediction'
-import { Access, Manager, PatientPlans, SavedPatients } from './Operations'
+import { demoCases, patientName } from './demoCases'
+import { sections, toBaseline } from './fields'
+import { predict } from './prediction'
+import { useForecast } from './useForecast'
+import { Manager } from './Manager'
+import { Appointment, Access, PatientPlans, SavedPatients, TreatmentReport } from './Operations'
 import { PredictionDetails } from './PredictionDetails'
-import { localDate, planningMonths } from './planning'
-import { visitMonth } from './visits'
+import { localDate, planningMonths, treatmentStatus } from './planning'
 import './styles.css'
 import './workspace.css'
+import './manager.css'
 
-function Icon({ name, size = 20 }) {
-  const paths = {
-    pulse: 'M2 12h5l3-7 4 14 3-7h5',
-    arrow: 'M5 12h14m-6-6 6 6-6 6',
-    sheet: 'M7 3h7l4 4v14H6V3h1Zm7 0v5h4M9 12h6m-6 4h6',
-    check: 'm5 12 4 4L19 6',
-  }
-  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path pathLength="1" d={paths[name]} /></svg>
-}
-
-function Field({ field, value, update }) {
-  const { t } = useLanguage()
-  const { key, label, options, inline, type, required, integer, min, max, unit, hint } = field
-  const common = {
-    id: key, name: key, value: value ?? '', required,
-    onChange: (event) => update(key, event.target.value),
-    'aria-describedby': unit ? key + '-unit' : hint ? key + '-hint' : undefined,
-  }
-  if (inline) {
-    const choices = required ? options : [...options, ['', 'Non rilevato']]
-    return (
-      <fieldset className="choice-field">
-        <legend>{t(label)}{required && <span className="required" aria-hidden="true"> *</span>}</legend>
-        <div className="choices">
-          {choices.map(([code, name]) => (
-            <label key={code}>
-              <input className="visually-hidden" type="radio" name={key} value={code}
-                required={required} checked={(value ?? '') === code} onChange={() => update(key, code)} />
-              <span>{t(name)}</span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
-    )
-  }
-  return (
-    <div className="field" data-filled={Boolean(value?.trim())}>
-      <label htmlFor={key}>{t(label)}{required && <span className="required" aria-hidden="true"> *</span>}</label>
-      {options ? (
-        <select {...common}>
-          <option value="">{t('Seleziona')}</option>
-          {options.map(([code, name]) => <option key={code} value={code}>{t(name)}</option>)}
-        </select>
-      ) : (
-        <div className="input-wrap">
-          <input {...common} type={type} min={type === 'number' ? min ?? 0 : undefined} max={max} placeholder={t(hint)}
-            step={type === 'number' ? integer ? 1 : 'any' : undefined} />
-          {unit && <span className="unit" id={key + '-unit'}>{t(unit)}</span>}
-        </div>
-      )}
-      {hint && <span className="visually-hidden" id={key + '-hint'}>{t(hint)}</span>}
-    </div>
-  )
-}
-
-function FieldGroup({ group, values, update, pending, primary }) {
-  const { t } = useLanguage()
-  const fields = group.fields.filter((field) => isFieldVisible(field, values))
-  const filled = fields.filter(({ key }) => values[key]?.trim()).length
-  const controls = (
-    <fieldset disabled={pending} className="fields" aria-label={t(group.title)}>
-      {fields.map((field) => <Field key={field.key} field={field} value={values[field.key]} update={update} />)}
-    </fieldset>
-  )
-  if (primary) return controls
-
-  return (
-    <details className="field-group" onInvalidCapture={(event) => { event.currentTarget.open = true }}>
-      <summary>
-        <span>{t(group.title)}</span>
-        {filled > 0 && <small>{filled} {t('compilati')}</small>}
-      </summary>
-      {controls}
-    </details>
-  )
-}
+import { FieldGroup } from './FieldGroup'
+import { FollowUp } from './FollowUp'
+import { Icon } from './Icon'
 
 function Result({ result }) {
   const { t, numberFormat } = useLanguage()
@@ -101,13 +31,21 @@ function Result({ result }) {
           <strong>{exceedsThreshold ? t('Superamento previsto') : t('Nessun superamento previsto')}</strong>
         </div>
         <dl className="result-summary-meta">
-          <div><dt>{t('Soglia')}</dt><dd>{numberFormat.format(0.8)} {t('× 10³ cellule/µL')}</dd></div>
-          <div><dt>{t('Visite')}</dt><dd>T0–T4 ({visitMonth(4)} {t('mesi')})</dd></div>
+          <div><dt>{t('Soglia')}</dt><dd>{numberFormat.format(result.target.threshold)} {t('× 10³ cellule/µL')}</dd></div>
+          <div><dt>{t('Visite')}</dt><dd>T0–T{result.target.lastVisit} ({result.target.months} {t('mesi')})</dd></div>
           <div><dt>{t('Modello')}</dt><dd>{result.model}</dd></div>
         </dl>
       </div>
     </section>
   )
+}
+
+function savedPlan(patient) {
+  return {
+    start: patient.status === 'approved',
+    startDate: patient.startDate ?? patient.baselineDate,
+    units: String(patient.units || 1),
+  }
 }
 
 function Doctor({ active, patients, setPatients, today }) {
@@ -118,34 +56,28 @@ function Doctor({ active, patients, setPatients, today }) {
   const [result, setResult] = useState(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
+  const [demoId, setDemoId] = useState(null)
   const [selectedId, setSelectedId] = useState(null)
   const [baselineDate, setBaselineDate] = useState(today)
-  const [plan, setPlan] = useState({ startDate: today, units: '1' })
-  const [temporal, setTemporal] = useState({ status: 'loading' })
-  const [temporalAttempt, setTemporalAttempt] = useState(0)
+  const [plan, setPlan] = useState({ start: null, startDate: today, units: '1' })
   const doctorPage = useRef(null)
   const activePatient = patients.find(({ id }) => id === selectedId)
-  const temporalRequest = result && JSON.stringify({
-    baseline: toBaseline(values),
-    visits: (activePatient?.visits ?? []).map(({ month, value }) => ({
-      month,
-      eosinophils: value,
-    })),
-  })
-  const temporalKey = temporalRequest && temporalAttempt + ':' + temporalRequest
+  const forecast = useForecast(active && (view === 'sheet' || view === 'report') ? result : null, values, activePatient?.visits)
+  const following = Boolean(activePatient?.visits.length)
+  const binary = useRef(null)
+
+  function cancelPrediction() {
+    binary.current?.abort()
+    binary.current = null
+    setPending(false)
+  }
+
   useEffect(() => {
-    if (!temporalRequest) return
-    const controller = new AbortController()
-    setTemporal({ status: 'loading' })
-    predictTemporal(temporalRequest, controller.signal).then(
-      data => { if (!controller.signal.aborted) setTemporal({ status: 'ready', data, key: temporalKey }) },
-      () => { if (!controller.signal.aborted) setTemporal({ status: 'error', key: temporalKey }) },
-    )
-    return () => controller.abort()
-  }, [temporalRequest, temporalKey])
-  useEffect(() => {
-    if (active) doctorPage.current.focus()
-    else if (view === 'sheet') setView('directory-with-sheet')
+    if (active) {
+      doctorPage.current.focus()
+      window.scrollTo(0, 0)
+    }
+    else if (view !== 'directory') leaveSheet()
   }, [active, view])
   const resultTitle = useRef(null)
   useEffect(() => { if (active && result) resultTitle.current?.focus() }, [active, result])
@@ -168,50 +100,95 @@ function Doctor({ active, patients, setPatients, today }) {
   }
 
   function replaceValues(nextValues) {
+    cancelPrediction()
     setValues(nextValues)
     setResult(null)
     setError('')
   }
 
-  function openPatient(patient) {
-    setView('sheet')
+  function openPatient(patient, destination = 'sheet') {
+    cancelPrediction()
+    const draft = destination === 'sheet' ? patient.draft : null
+    const sheet = draft?.view === 'sheet' ? draft : patient
+    setView(draft?.view ?? destination)
     setSelectedId(patient.id)
-    setValues(patient.values)
-    setResult(patient.result)
+    setDemoId(sheet.demoId ?? null)
+    setValues(sheet.values)
+    setResult(sheet.result)
     setError('')
-    setBaselineDate(patient.baselineDate)
-    setPlan({ startDate: patient.startDate, units: String(patient.units) })
+    setBaselineDate(sheet.baselineDate)
+    setPlan(sheet.plan ?? savedPlan(patient))
+    navigate(sheet.step ?? 0)
+  }
+
+  function keepDraft() {
+    if (view !== 'sheet') return
+    const saved = activePatient && activePatient.status !== 'draft'
+    if (saved) {
+      const original = savedPlan(activePatient)
+      if (result === activePatient.result && values === activePatient.values &&
+          baselineDate === activePatient.baselineDate && plan.start === original.start &&
+          plan.startDate === original.startDate && plan.units === original.units) return
+    } else if (!selectedId && baselineDate === today && !Object.values(values).some(value => value.trim())) return
+
+    const draft = { view, demoId, step, values, baselineDate, result, plan }
+    if (selectedId) updatePatient({ draft })
+    else {
+      const id = crypto.randomUUID()
+      setPatients(previous => [...previous, { id, number: previous.length + 1, status: 'draft', visits: [], draft }])
+    }
+  }
+
+  function leaveSheet() {
+    cancelPrediction()
+    keepDraft()
+    setView('directory')
+  }
+
+  function newPatient() {
+    keepDraft()
+    setView('sheet')
+    setSelectedId(null)
+    setDemoId(null)
+    setBaselineDate(today)
+    setPlan({ start: null, startDate: today, units: '1' })
+    replaceValues({})
     navigate(0)
   }
 
-  function newPatient(example = {}) {
-    setView('sheet')
-    setSelectedId(null)
-    setBaselineDate(today)
-    setPlan({ startDate: today, units: '1' })
-    replaceValues(example)
+  function loadCase(id) {
+    const example = demoCases[id]
+    const date = (Number(today.slice(0, 4)) - 1) + today.slice(4, 7) + '-15'
+    setDemoId(id)
+    setBaselineDate(date)
+    setPlan({ start: example.start, startDate: date, units: '1' })
+    replaceValues(example.baseline)
     navigate(0)
   }
 
   function savePatient() {
-    const id = crypto.randomUUID()
-    setPatients(previous => [...previous, {
-      id, number: previous.length + 1, status: 'pending',
-      values, result, baselineDate, startDate: plan.startDate, units: Number(plan.units), visits: [],
-    }])
+    const id = selectedId ?? crypto.randomUUID()
+    const changes = {
+      draft: null, demoId,
+      continuing: following && plan.start && activePatient.status === 'approved',
+      appointment: activePatient?.baselineDate === baselineDate ? activePatient.appointment : null,
+      status: treatmentStatus(activePatient, plan.start, today), values, result, baselineDate,
+      startDate: plan.start ? plan.startDate : null,
+      units: plan.start ? Number(plan.units) : 0,
+    }
+    setPatients(previous => selectedId
+      ? previous.map(patient => patient.id === id ? { ...patient, ...changes } : patient)
+      : [...previous, { id, number: previous.length + 1, visits: [], ...changes }])
     setSelectedId(id)
+    setView('report')
   }
 
-  function decide(id, status) {
-    setPatients(previous => previous.map(patient => patient.id === id ? {
-      ...patient, status, values, result, baselineDate, startDate: plan.startDate, units: Number(plan.units),
-    } : patient))
+  function updatePatient(changes) {
+    setPatients(previous => previous.map(patient => patient.id === selectedId ? { ...patient, ...changes } : patient))
   }
 
-  function recordVisit(id, visit) {
-    setPatients(previous => previous.map(patient => patient.id === id ? {
-      ...patient, visits: [...patient.visits, visit].sort((a, b) => a.month - b.month),
-    } : patient))
+  function schedule(appointment) {
+    updatePatient({ appointment })
   }
 
   async function submit(event) {
@@ -221,40 +198,54 @@ function Doctor({ active, patients, setPatients, today }) {
       return
     }
 
+    if (binary.current) return
+    const controller = new AbortController()
+    binary.current = controller
     setPending(true)
     setResult(null)
     setError('')
     try {
-      setResult(await predict(toBaseline(values)))
+      const response = await predict(toBaseline(values), controller.signal)
+      if (!controller.signal.aborted) setResult(response)
     } catch {
-      setError('Predizione non disponibile. Controlla i dati e il server locale.')
+      if (!controller.signal.aborted) setError('Predizione non disponibile. Controlla i dati e il server locale.')
     } finally {
-      setPending(false)
+      if (binary.current === controller) {
+        binary.current = null
+        setPending(false)
+      }
     }
   }
 
   return (
       <main className="shell doctor" id={active ? 'main' : undefined} ref={doctorPage} tabIndex={-1} hidden={!active}>
-        {view !== 'sheet' ? <SavedPatients patients={patients} edit={openPatient} today={today}
-          back={view === 'directory-with-sheet' ? () => setView('sheet') : null} create={() => newPatient()}
-          recordVisit={(id, visit) => {
-            recordVisit(id, visit)
-            openPatient(patients.find(patient => patient.id === id))
-          }} /> : <>
+        {view === 'followup' ? <FollowUp patient={activePatient} today={today}
+          back={leaveSheet} change={draft => updatePatient({ draft: { ...draft, view: 'followup' } })} save={(visit, decision) => {
+            if (decision !== undefined) setPlan({ ...plan, start: decision })
+            updatePatient({ draft: null, appointment: null, visits: [...activePatient.visits, visit] })
+            setView('sheet')
+          }} />
+          : view === 'report' ? <TreatmentReport patient={activePatient} schedule={schedule} {...forecast}
+            back={() => openPatient(activePatient)} directory={leaveSheet} />
+          : view !== 'sheet' ? <SavedPatients patients={patients} edit={openPatient}
+            create={() => newPatient()} /> : <>
         <div className="page-heading doctor-heading">
-          <div><h1 ref={resultTitle} tabIndex={-1}>{result ? t('Risultati della valutazione') : activePatient ? `${t('Paziente demo')} ${activePatient.number}` : t('Scheda di valutazione')}</h1>
-            {result && activePatient && <p>{t('Paziente demo')} {activePatient.number}</p>}
+          <div className="sheet-title">
+            <button type="button" className="secondary back-button" disabled={pending} onClick={leaveSheet}
+              aria-label={t('Tutti i pazienti')} title={t('Tutti i pazienti')}><Icon name="back" /></button>
+            <div><h1 ref={resultTitle} tabIndex={-1}>{result ? t('Risultati della valutazione') : activePatient ? patientName(t, activePatient) : t('Scheda di valutazione')}</h1>
+            {result && (activePatient || demoId) && <p>{demoId ? `${t('Paziente')} ${demoId}` : patientName(t, activePatient)}</p>}
+            </div>
           </div>
           <div className="intro-actions">
-            <button type="button" className="secondary" disabled={pending} onClick={() => setView('directory-with-sheet')}>
-              {t('Tutti i pazienti')} ({patients.length})
-            </button>
             {result ? <>
-              <button type="button" className="secondary" onClick={() => { setResult(null); navigate(0) }}>{t('Modifica scheda')}</button>
+              {!following && <button type="button" className="secondary" onClick={() => { setResult(null); navigate(0) }}>{t('Modifica scheda')}</button>}
               <button type="button" className="secondary" onClick={() => newPatient()}>{t('Apri una nuova scheda')}</button>
-            </> : <button type="button" className="secondary" disabled={pending} onClick={() => newPatient({ ...demoValues })}>
-              <Icon name="sheet" size={17} /> {t('Carica caso fittizio')}
-            </button>}
+            </> : !activePatient && Object.keys(demoCases).map(id =>
+              <button key={id} type="button" className="secondary" disabled={pending} aria-pressed={id === demoId}
+                onClick={() => loadCase(id)}>
+                <Icon name="sheet" size={17} /> {t('Paziente')} {id}
+              </button>)}
           </div>
         </div>
         {!result ? <>
@@ -279,7 +270,13 @@ function Doctor({ active, patients, setPatients, today }) {
                   <label htmlFor="baseline-date">{t('Data della visita basale (T0)')} <span className="required" aria-hidden="true">*</span></label>
                   <input id="baseline-date" type="date" value={baselineDate} required
                     max={today} readOnly={Boolean(activePatient?.visits.length)}
-                    onChange={(event) => setBaselineDate(event.target.value)} />
+                    onChange={event => {
+                      const date = event.target.value
+                      setBaselineDate(date)
+                      if (!activePatient || plan.startDate === baselineDate || plan.startDate < date) {
+                        setPlan({ ...plan, startDate: date })
+                      }
+                    }} />
                 </div>}
                 {section.groups.map((group, index) => (
                   <FieldGroup key={group.title} group={group} values={values} pending={pending} primary={index === 0}
@@ -298,16 +295,14 @@ function Doctor({ active, patients, setPatients, today }) {
             </form>
           </div>
         </> : <>
-        <Result result={result} />
-        <PredictionDetails shap={result.shap} temporal={temporal.key === temporalKey ? temporal : { status: 'loading' }}
-          observations={[{ month: 0, value: Number(values.eosinophils) }, ...(activePatient?.visits ?? [])]}
-          retry={() => setTemporalAttempt(attempt => attempt + 1)} />
-        <PatientPlans draft={{ ...plan, id: selectedId, status: activePatient?.status }}
-          today={today} changePlan={(change) => setPlan({ ...plan, ...change })} save={savePatient} decide={decide}
-          activePatient={activePatient} recordVisit={recordVisit} />
+        {!following && <Result result={result} />}
+        <PredictionDetails following={following} shap={result.shap} {...forecast}
+          observations={[{ month: 0, value: Number(values.eosinophils) }, ...(activePatient?.visits ?? [])]} />
+        <PatientPlans plan={plan} baselineDate={baselineDate} patient={activePatient?.status === 'draft' ? null : activePatient}
+          changePlan={change => setPlan({ ...plan, ...change })} save={savePatient} showReport={() => { keepDraft(); openPatient(activePatient, 'report') }} />
+        {following && <Appointment patient={activePatient} schedule={schedule} />}
         </>}
         </>}
-        <footer>DEEP · Applied Data Science Project</footer>
       </main>
   )
 }
@@ -318,9 +313,8 @@ function App() {
   const [patients, setPatients] = useState([])
   const [stock, setStock] = useState(180)
   const [today] = useState(localDate)
-  const months = planningMonths(today, locale)
   const [orders, setOrders] = useState(() => [
-    { id: 'demo-incoming', units: 80, date: months[1].key + '-12', status: 'ordered' },
+    { id: 'demo-incoming', units: 80, date: planningMonths(today, locale)[1].key + '-12', status: 'ordered' },
   ])
   const [cohort, setCohort] = useState({ status: 'loading' })
   const [cohortAttempt, setCohortAttempt] = useState(0)
@@ -351,9 +345,13 @@ function App() {
           <div className="brand"><span className="brand-mark"><Icon name="pulse" size={23} /></span><strong>DEEP</strong></div>
           <span className="header-detail">Dupilumab Eosinophilia Early Prediction</span>
           {role && <nav className="role-nav" aria-label={t('Area di lavoro')}>
-            <button type="button" aria-current={role === 'doctor' ? 'page' : undefined} onClick={() => setRole('doctor')}>{t('Medico')}</button>
-            <button type="button" aria-current={role === 'manager' ? 'page' : undefined} onClick={() => setRole('manager')}>Resource manager</button>
-            <button type="button" onClick={() => setRole(null)}>{t('Accesso demo')}</button>
+            {['doctor', 'manager', 'login'].map(key => {
+              const label = key === 'manager' ? 'Resource manager' : t(key === 'doctor' ? 'Medico' : 'Accesso demo')
+              return <button key={key} type="button" title={label} aria-label={label}
+                aria-current={role === key ? 'page' : undefined} onClick={() => setRole(key === 'login' ? null : key)}>
+                <Icon name={key} size={22} />
+              </button>
+            })}
           </nav>}
           {!role && <span className="demo-badge"><i /> {t('Modalità demo')}</span>}
           <button type="button" className="language-toggle" lang={en ? 'it' : 'en'}
@@ -370,7 +368,8 @@ function App() {
       {!role && <Access choose={setRole} />}
       <Doctor active={role === 'doctor'} patients={patients} setPatients={setPatients} today={today} />
       {role === 'manager' && <Manager patients={patients} cohort={cohort} retryCohort={() => setCohortAttempt((attempt) => attempt + 1)}
-        orders={orders} setOrders={setOrders} stock={stock} setStock={setStock} months={months} today={today} />}
+        orders={orders} setOrders={setOrders} stock={stock} setStock={setStock} today={today} />}
+      {role === 'doctor' && <footer className="shell">DEEP · Applied Data Science Project</footer>}
     </>
   )
 }

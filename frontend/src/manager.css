@@ -1,0 +1,102 @@
+.manager { font-variant-numeric: tabular-nums; }
+.stock-heading, .period-picker, .stock-summary dt, .simulation-result, .balance-legend, .balance-legend span {
+  display: flex; align-items: center; gap: 10px;
+}
+.stock-heading, .stock-summary dt, .simulation-result { justify-content: space-between; }
+.stock-heading { margin: 24px 0 18px; flex-wrap: wrap; }
+.stock-heading h1 { font-size: clamp(1.55rem, 2.4vw, 1.9rem); }
+.period-picker { padding: 4px; background: white; border: 1px solid var(--line); border-radius: 12px; gap: 3px; }
+.period-picker button { color: var(--muted); font-size: .88rem; font-weight: 600; background: transparent; padding: 9px 16px; border: none; border-radius: 8px; }
+.period-picker button:hover { background: var(--tint); }
+.period-picker button[aria-pressed=true] { background: var(--accent-strong); color: white; }
+.stock-summary, .stock-analysis { display: grid; gap: 16px; }
+.stock-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.stock-summary > div { padding: 17px 20px; }
+.stock-summary dt { font-weight: 600; font-size: .92rem; color: var(--muted); }
+.stock-summary svg { color: var(--accent); flex: none; }
+.stock-summary dd:first-of-type { margin: 10px 0 5px; font-size: clamp(1.4rem, 2vw, 1.85rem); font-weight: 700; line-height: 1.22; letter-spacing: -.025em; }
+.stock-summary small { font-size: 1rem; letter-spacing: normal; }
+.stock-summary dd:last-child, .simulator p, .balance-legend, .projection .panel-heading span, .simulation-result { font-size: .83rem; color: var(--muted); }
+.stock-summary [data-alert=true] { background: #fff7ee; border-color: #efcfaf; }
+.stock-summary [data-alert=true] :is(dd,svg) { color: #854310; }
+.stock-analysis { grid-template-columns: minmax(0, 1fr) minmax(320px, 28%); }
+.stock-analysis > section { padding: 22px; }
+.balance-chart { display: flex; flex-direction: column; }
+.balance-legend { flex-wrap: wrap; gap: 6px 20px; margin-top: 12px; }
+.balance-legend span { gap: 7px; }
+.balance-legend span::before { content: ''; width: 20px; border-top: 3px solid var(--accent); }
+.balance-legend .original::before { border-top: 2px dashed #718a90; }
+.balance-legend .deficit::before { width: 8px; height: 8px; border: 2px solid #b65c22; border-radius: 50%; }
+.balance-plot { position: relative; margin: 26px 4px 34px 53px; min-height: 202px; flex: 1; isolation: isolate; }
+.negative-zone, .balance-plot svg, .balance-grid { position: absolute; inset: 0; }
+.negative-zone { background: #fff5eb; }
+.balance-grid { border-top: 1px solid #15363c16; bottom: auto; }
+.balance-grid[data-zero=true] { border-color: var(--muted); color: var(--ink); font-weight: 700; }
+.balance-grid span { position: absolute; right: calc(100% + 9px); transform: translateY(-53%); font-size: .75rem; color: var(--muted); }
+.balance-plot svg { width: 100%; height: 100%; overflow: visible; }
+.balance-plot polyline { vector-effect: non-scaling-stroke; stroke-linejoin: round; fill: none; }
+.balance-month { position: absolute; top: 0; bottom: 0; }
+.balance-month button { position: absolute; top: var(--level); transform: translate(-50%, -50%); width: 34px; height: 38px; display: grid; place-items: center; background: transparent; padding: 0; border: 0; color: var(--accent); border-radius: 50%; }
+.balance-month button::before { content: ''; width: 8px; height: 8px; background: white; border: 3px solid currentColor; border-radius: 50%; }
+.balance-month button[data-negative=true] { color: #b65c22; }
+.balance-month[data-first=true]::before { content: ''; position: absolute; top: var(--level); bottom: 0; border-left: 1px dashed #b65c22; }
+.balance-month[data-first=true] button::before, .balance-month button:is(:hover,:focus-visible)::before { box-shadow: 0 0 0 5px color-mix(in srgb,currentColor 18%,transparent); background: currentColor; }
+.month-label { position: absolute; top: calc(100% + 13px); transform: translateX(-50%); font-size: .8rem; color: var(--muted); text-transform: capitalize; }
+.balance-month[data-first=true] .month-label { color: #854310; font-weight: 700; }
+.balance-month:has(.balance-tip) { z-index: 1; }
+.balance-tip { position: absolute; transform: translateX(var(--shift)); display: grid; gap: 4px; padding: 13px; width: 186px; background: var(--ink); color: white; box-shadow: 0 6px 20px #15363c20; border-radius: 10px; font-size: .78rem; pointer-events: none; }
+.balance-tip strong { margin-bottom: 4px; }
+.balance-tip span { display: flex; justify-content: space-between; }
+.simulator { display: flex; flex-direction: column; gap: 14px; }
+.simulator p { margin-top: -8px; }
+.simulation-result { margin-top: auto; border-top: 1px solid var(--line); padding-top: 14px; }
+.simulation-result strong { display: block; margin-top: 4px; color: var(--ink); font-size: 1.12rem; }
+.simulation-result button:disabled { opacity: .55; cursor: default; }
+.projection .panel-heading b, .data-table small { color: var(--accent-strong); font-weight: 650; }
+.data-table tbody th { font-weight: 600; text-transform: capitalize; }
+.data-table td:nth-child(4) { font-weight: 700; }
+.data-table td:last-child, .data-table th:last-child { text-align: left; width: 16%; }
+.data-table [data-level="Coperto"] { background: #e0f1e7; color: #24563f; }
+.data-table [data-level="Scorte basse"] { background: #fff0db; color: #774615; }
+.data-table [data-level="Deficit"] { background: #ffe4dc; color: #903e20; }
+@media (max-width: 1080px) {
+  .stock-summary { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .stock-analysis { grid-template-columns: minmax(0,1fr); gap: 0; }
+  .simulator { display: grid; grid-template-columns: 1fr 1fr; }
+  .simulator :is(h2,p,.simulation-result) { grid-column: 1 / -1; }
+}
+@media (max-width: 720px) {
+  .stock-summary { gap: 10px; }
+  .stock-summary > div, .stock-analysis > section { padding: 15px; }
+  .stock-summary dt { font-size: .8rem; gap: 4px; }
+  .stock-summary svg { width: 16px; }
+  .stock-summary dd:first-of-type { font-size: 1.18rem; }
+  .stock-summary dd:last-child { font-size: .76rem; }
+  .balance-plot { margin-left: 43px; }
+  .balance-plot[data-count="12"] { margin-bottom: 45px; }
+  .balance-plot[data-count="12"] .month-label { transform: translateX(-50%) rotate(-60deg); font-size: .72rem; }
+  .balance-plot[data-count="12"] button { width: 22px; }
+  .balance-plot[data-count="12"] button::before { width: 6px; height: 6px; border-width: 2px; }
+  .manager .data-table { display: block; min-width: 0; }
+  .manager .data-table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .manager .data-table tbody { display: block; }
+  .manager .data-table tr { display: grid; grid-template-columns: 1fr 1.15fr 1.15fr; align-items: center; gap: 10px 5px; border-top: 1px solid var(--line); padding: 14px; }
+  .manager .data-table :is(td,th) { width: auto; padding: 0; border: 0; text-align: left; }
+  .manager .data-table th { grid-column: 1 / 3; font-size: .92rem; }
+  .manager .data-table td:last-child { grid-column: 3; grid-row: 1; justify-self: end; }
+  .manager .data-table td[data-label] { align-self: start; font-size: .87rem; }
+  .manager .data-table td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 4px; font-size: .72rem; color: var(--muted); font-weight: 400; }
+  .manager .data-table td:nth-child(4) { text-align: right; }
+  .manager .plan-form .field { flex: 1 1 180px; }
+  .manager .plan-form .primary { flex-basis: 100%; }
+}
+@media (max-width: 500px) {
+  .period-picker { width: 100%; }
+  .period-picker button { flex: 1; padding-inline: 5px; }
+  .simulator { display: flex; }
+  .stock-summary > div { padding: 12px; }
+  .stock-summary dt { align-items: start; min-height: 2.6em; }
+  .stock-summary dd:first-of-type { margin-top: 4px; }
+  .stock-summary [data-alert=true] dd:first-of-type { font-size: 1rem; }
+  .balance-legend { gap: 6px 12px; }
+}

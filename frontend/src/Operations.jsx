@@ -1,10 +1,14 @@
 import { useLanguage } from './language'
 import React, { useEffect, useRef, useState } from 'react'
-import { projectStock } from './planning'
-import { calendar, visitIndex, visitLabel, visitMonth } from './visits'
+import { Icon } from './Icon'
+import doctor from './assets/medico.webp'
+import manager from './assets/manager.webp'
+import { patientName } from './demoCases'
+import { sections } from './fields'
+import { visitDates, visitIndex, visitLabel, visitMonth } from './visits'
 
-const statuses = { pending: 'In attesa', approved: 'Approvato', declined: 'Non approvato' }
-const orderStatuses = { draft: 'Bozza', ordered: 'In arrivo', received: 'Ricevuto' }
+const statuses = { approved: 'Approvato', untreated: 'Trattamento mai iniziato', interrupted: 'Trattamento interrotto' }
+const roleImages = { doctor, manager }
 
 export function Access({ choose }) {
   const { t } = useLanguage()
@@ -12,257 +16,208 @@ export function Access({ choose }) {
   useEffect(() => { main.current.focus() }, [])
   return (
     <main className="shell access" id="main" ref={main} tabIndex={-1}>
-      <div className="access-brief">
-        <h1>{t('Accesso demo')}</h1>
-        <p>{t('Scegli un’area di lavoro. Puoi passare da una vista all’altra durante la stessa sessione.')}</p>
-        <p className="access-note">{t('Usa dati fittizi nelle schede paziente. Le modifiche della sessione si azzerano al ricaricamento.')}</p>
-      </div>
+      <h1>Demo Login</h1>
       <div className="access-options" aria-label={t('Ruoli della demo')}>
-        <button type="button" className="role-option" onClick={() => choose('doctor')}>
-          <span><strong>{t('Medico')}</strong><small>{t('Compila la scheda, consulta le predizioni e approva il piano terapeutico.')}</small></span>
-          <span className="role-arrow" aria-hidden="true" />
-        </button>
-        <button type="button" className="role-option" onClick={() => choose('manager')}>
-          <span><strong>Resource manager</strong><small>{t('Controlla la copertura di dupilumab e pianifica ordini e consegne.')}</small></span>
-          <span className="role-arrow" aria-hidden="true" />
-        </button>
+        {['doctor', 'manager'].map(role => (
+          <button key={role} type="button" className="role-option" onClick={() => choose(role)}>
+            <span className="role-image" data-role={role} aria-hidden="true">
+              <img src={roleImages[role]} alt="" />
+            </span>
+            <span className="role-title">{role === 'doctor' ? t('Medico') : 'Resource manager'}<Icon name="arrow" /></span>
+          </button>
+        ))}
       </div>
     </main>
   )
 }
 
-function FollowUp({ patient, today, recordVisit }) {
+export function SavedPatients({ patients, edit, create }) {
   const { t, numberFormat, formatDate } = useLanguage()
-  const [index, setIndex] = useState('')
-  const [date, setDate] = useState('')
-  const month = visitMonth(Number(index))
-  const valid = month > 0
-  const duplicate = patient.visits.some(visit => visit.month === month)
-  const full = patient.visits.length >= 48
-  function chooseDate(next) {
-    setDate(next)
-    if (!next) return
-    const [year, m] = next.split('-').map(Number)
-    const [year0, m0] = patient.baselineDate.split('-').map(Number)
-    const t = visitIndex((year - year0) * 12 + m - m0)
-    setIndex(t > 0 ? String(t) : '')
-  }
-  return (
-    <div className="follow-up">
-      <h3>{t('Visite di controllo')}</h3>
-      <p>T0 · {formatDate(patient.baselineDate)} · {t('Eosinofili basali')} {numberFormat.format(patient.values.eosinophils)} {t('× 10³ cellule/µL')}</p>
-      {full ? <p>{t('Raggiunto il limite di 48 visite.')}</p> : <>
-      <p>{calendar(t)}</p>
-      <form className="plan-form" onSubmit={(event) => {
-        event.preventDefault()
-        if (!valid || duplicate) return
-        const form = event.currentTarget
-        const fields = new FormData(form)
-        recordVisit(patient.id, { month, date, value: Number(fields.get('eosinophils')) })
-        setDate('')
-        setIndex('')
-        form.reset()
-      }}>
-        <div className="field">
-          <label htmlFor="follow-index">{t('Numero visita T')}{valid && ` · ${t('mese')} ${month}`}</label>
-          <input id="follow-index" type="number" min="1" step="1" required placeholder={t('Es. 3 per T3')}
-            value={index} onChange={event => { setIndex(event.target.value); setDate('') }} />
-        </div>
-        <div className="field">
-          <label htmlFor="follow-date">{t('Data visita (facoltativa)')}</label>
-          <input id="follow-date" type="date" min={patient.baselineDate} max={today} value={date} onChange={event => chooseDate(event.target.value)} />
-        </div>
-        <div className="field">
-          <label htmlFor="follow-eosinophils">{t('Eosinofili osservati (× 10³ cellule/µL)')}</label>
-          <input id="follow-eosinophils" type="number" name="eosinophils" min="0" step="any" required />
-        </div>
-        <button type="submit" className="primary" disabled={!valid || duplicate}>{t('Registra visita')}</button>
-      </form>
-      {duplicate && <p role="alert">T{index} {t('già registrata. Scegli un’altra visita.')}</p>}
-      {date && !valid && <p role="alert">{t('La data non corrisponde a un mese di controllo previsto da T0.')}</p>}
-      </>}
-      {patient.visits.length > 0 && <ul className="visit-list" aria-label={t('Visite registrate')}>
-        {patient.visits.map(({ month, date, value }) =>
-          <li key={month}><span>{visitLabel(t, month)}{date && ' · ' + formatDate(date)}</span> <strong>{numberFormat.format(value)} {t('× 10³ cellule/µL')}</strong></li>)}
-      </ul>}
-    </div>
-  )
-}
-
-export function SavedPatients({ patients, edit, back, create, today, recordVisit }) {
-  const { t, numberFormat, formatDate } = useLanguage()
-  const [expanded, setExpanded] = useState(null)
   return (
     <>
     <div className="page-heading doctor-heading">
-      <div><h1>{t('Tutti i pazienti')} ({patients.length})</h1><p>{t('Schede salvate in questa sessione demo')}</p></div>
+      <h1 className="directory-title">{t('Tutti i pazienti')} <span>{patients.length}</span></h1>
       <div className="intro-actions">
-        {back && <button className="secondary" onClick={back}>{t('Torna alla scheda')}</button>}
-        <button className="primary" onClick={create}>{t('Nuovo paziente')}</button>
+        <button className="primary" onClick={create}><Icon name="plus" />{t('Nuovo paziente')}</button>
       </div>
     </div>
-    <section className="panel registry" aria-label={t('Elenco pazienti')}>
-    {!patients.length ? <p className="panel-empty">{t('Nessun paziente salvato. Completa la valutazione e seleziona “Salva in attesa” per aggiungere una scheda.')}</p> :
+    {patients.length > 0 && <section className="panel registry" aria-label={t('Elenco pazienti')}>
     <ul className="saved-plans" aria-label={t('Schede fittizie salvate')}>
-      {patients.map((patient) => (
+      {patients.map((patient) => patient.draft ? (
         <li key={patient.id}>
-          <span><strong>{t('Paziente demo')} {patient.number}</strong><small>T0 · {formatDate(patient.baselineDate)}</small></span>
+          <span><strong>{patientName(t, patient)}</strong></span>
+          <span>{t(patient.draft.view === 'followup' ? 'Visita di follow-up'
+            : patient.draft.result ? 'Piano terapeutico' : sections[patient.draft.step].title)}</span>
+          <span className="status" data-status="draft">{t('Bozza')}</span>
+          <div className="intro-actions">
+            <button type="button" className="primary" onClick={() => edit(patient)}>
+              {t('Riprendi compilazione')} <Icon name="arrow" size={16} />
+            </button>
+          </div>
+        </li>
+      ) : (
+        <li key={patient.id}>
+          <span><strong>{patientName(t, patient)}</strong><small>T0 · {formatDate(patient.baselineDate)}</small></span>
           <span>{t('Ultima visita')} · {visitLabel(t, patient.visits.at(-1)?.month ?? 0)}
             <small>{t('Eosinofili')} {numberFormat.format(patient.visits.at(-1)?.value ?? patient.values.eosinophils)} {t('× 10³ cellule/µL')}</small>
           </span>
           <span className="status" data-status={patient.status}>{t(statuses[patient.status])}</span>
           <div className="intro-actions">
           <button type="button" className="secondary" onClick={() => edit(patient)}>{t('Apri scheda')}</button>
-          <button type="button" className="secondary" aria-expanded={expanded === patient.id}
-            onClick={() => setExpanded(expanded === patient.id ? null : patient.id)}>
-            {expanded === patient.id ? t('Chiudi visite') : t('Aggiungi visita')}
+          <button type="button" className="secondary" onClick={() => edit(patient, 'report')}>{t('Resoconto')}</button>
+          <button type="button" className="primary" onClick={() => edit(patient, 'followup')}>
+            <Icon name="plus" size={16} />{t('Aggiungi visita')}
           </button>
           </div>
-          {expanded === patient.id && <FollowUp patient={patient} today={today} recordVisit={recordVisit} />}
         </li>
       ))}
-    </ul>}
-    </section>
+    </ul>
+    </section>}
     </>
   )
 }
 
-export function PatientPlans({ draft, today, changePlan, save, decide, activePatient, recordVisit }) {
+export function PatientPlans({ plan, baselineDate, changePlan, save, patient, showReport }) {
   const { t } = useLanguage()
+  const ongoing = patient?.visits.length && patient.status === 'approved'
   return (
-    <section className="panel plans" aria-labelledby="plans-heading">
-      <div className="panel-heading">
-        <h2 id="plans-heading">{t('Piano terapeutico')}</h2>
-        {draft?.status && <span className="status" data-status={draft.status}>{t(statuses[draft.status])}</span>}
+    <section className="panel decision" aria-labelledby="plans-heading">
+      <div className="decision-head">
+        <div>
+          <h2 id="plans-heading">{t('Piano terapeutico')}</h2>
+          <p id="treatment-question">{t(ongoing ? 'Proseguire il trattamento con dupilumab?' : 'Iniziare il trattamento con dupilumab?')}</p>
+        </div>
+        {patient && <button className="secondary" onClick={showReport}>{t('Resoconto salvato')} <Icon name="arrow" /></button>}
       </div>
-      {draft ? (
-        <form className="plan-form" onSubmit={(event) => {
-          event.preventDefault()
-          if (draft.id) decide(draft.id, 'approved')
-          else save()
-        }}>
+      <div className="treatment-options" role="radiogroup" aria-labelledby="treatment-question">
+        {[true, false].map(start => (
+          <label key={String(start)}>
+            <input type="radio" name="treatment" checked={plan.start === start}
+              onChange={() => changePlan({ start })} />
+            {t(ongoing ? (start ? 'Prosegui trattamento' : 'Non proseguire') : (start ? 'Inizia trattamento' : 'Non iniziare'))}
+          </label>
+        ))}
+      </div>
+      {plan.start === false && <div className="plan-form">
+        <button type="button" className="primary" onClick={save}>{t('Salva senza trattamento')} <Icon name="arrow" /></button>
+      </div>}
+      {plan.start && <form className="dosage-card" onSubmit={event => {
+        event.preventDefault()
+        save()
+      }}>
+        <h3>{t('Dosaggio')}</h3>
+        <div className="plan-form">
           <div className="field">
             <label htmlFor="plan-start">{t('Data di inizio')}</label>
-            <input id="plan-start" type="date" min={today} required value={draft.startDate}
-              onChange={(event) => changePlan({ startDate: event.target.value })} />
+            <input id="plan-start" type="date" min={baselineDate} required value={plan.startDate}
+              onChange={event => changePlan({ startDate: event.target.value })} />
           </div>
           <div className="field">
             <label htmlFor="plan-units">{t('Unità al mese')}</label>
-            <input id="plan-units" type="number" min="1" max="99" required value={draft.units}
-              onChange={(event) => changePlan({ units: event.target.value })} />
+            <input id="plan-units" type="number" min="1" max="99" required value={plan.units}
+              onChange={event => changePlan({ units: event.target.value })} />
           </div>
-          <div className="plan-actions">
-            <button type="submit" className="primary">
-              {draft.status === 'approved' ? t('Aggiorna piano') : draft.id ? t('Approva piano') : t('Salva in attesa')}
-            </button>
-            {draft.id && draft.status === 'pending' && (
-              <button type="button" className="secondary" onClick={() => decide(draft.id, 'declined')}>{t('Non approvare')}</button>
-            )}
-          </div>
-        </form>
-      ) : <p className="panel-empty">{t('Esegui la predizione binaria per salvare una nuova scheda fittizia.')}</p>}
-      {activePatient && <FollowUp key={activePatient.id} patient={activePatient} today={today} recordVisit={recordVisit} />}
+          <button type="submit" className="primary">
+            {t(patient ? 'Aggiorna piano' : 'Salva piano')} <Icon name="arrow" />
+          </button>
+        </div>
+      </form>}
     </section>
   )
 }
 
-export function Manager({ patients, cohort, retryCohort, orders, setOrders, stock, setStock, months, today }) {
-  const { t, en, numberFormat, formatDate } = useLanguage()
-  const [includePending, setIncludePending] = useState(false)
-  const [orderDate, setOrderDate] = useState(today)
-  const [orderUnits, setOrderUnits] = useState('')
-  const [notice, setNotice] = useState('')
-  const main = useRef(null)
-  useEffect(() => { main.current.focus() }, [])
-  const ready = cohort.status === 'ready'
-  const historicalCount = cohort.count ?? 0
-  const rows = projectStock({ patients, historicalCount, orders, stock, months, includePending })
-  const shortage = rows.find((row) => row.balance < 0)
-  const approved = patients.filter((patient) => patient.status === 'approved').length
-  const pending = patients.filter((patient) => patient.status === 'pending').length
-  const greatestDemand = Math.max(1, ...rows.map((row) => row.demand))
+function ForecastCard({ title, detail, exceeds }) {
+  const { t } = useLanguage()
+  return <div className="forecast-result" data-crossing={exceeds}>
+    <span>{title}</span>
+    <strong>{t(exceeds ? 'Superamento previsto' : 'Nessun superamento previsto')}</strong>
+    <div>{detail}</div>
+  </div>
+}
 
-  function addOrder(event) {
+export function Appointment({ patient, schedule }) {
+  const { t, formatDate } = useLanguage()
+  const index = visitIndex(patient.visits.at(-1)?.month ?? 0) + 1
+  const [editing, setEditing] = useState(false)
+  const editLabel = t(editing ? 'Conferma modifica' : 'Modifica appuntamento')
+  const cancelLabel = t(editing ? 'Annulla modifica' : 'Elimina appuntamento')
+  const dates = visitDates(patient, index)
+  if (!dates || patient.visits.length >= 48) return null
+  return <form className="appointment panel" onSubmit={event => {
     event.preventDefault()
-    const units = Number(orderUnits)
-    setOrders((previous) => [...previous, { id: crypto.randomUUID(), date: orderDate, units, status: 'draft' }])
-    setOrderUnits('')
-    setNotice('Bozza d’ordine salvata.')
-  }
+    if (dates.booked && !editing) return
+    schedule(event.currentTarget.elements.appointment.value)
+    setEditing(false)
+  }}>
+    <div>
+      <h2>{t('Prossimo appuntamento')} · {visitLabel(t, visitMonth(index))}</h2>
+      <p role="status">{t(dates.booked ? 'Appuntamento fissato' : 'Data stimata')} · {formatDate(dates.date)}</p>
+    </div>
+    <div className="field">
+      <label htmlFor="appointment">{t('Data appuntamento')}</label>
+      <input key={dates.booked + dates.date + editing} autoFocus={editing} readOnly={dates.booked && !editing} id="appointment" name="appointment" type="date" required
+        min={dates.min} max={dates.max} defaultValue={dates.date} />
+    </div>
+    {dates.booked ? <div className="appointment-actions">
+      <button key={editLabel} className="primary" type={editing ? 'submit' : 'button'}
+        aria-label={editLabel} title={editLabel} onClick={editing ? undefined : () => setEditing(true)}>
+        <Icon name={editing ? 'check' : 'pencil'} />
+      </button>
+      <button className="secondary" type="button" aria-label={cancelLabel} title={cancelLabel}
+        onClick={() => editing ? setEditing(false) : schedule(null)}>
+        <Icon name={editing ? 'close' : 'trash'} />
+      </button>
+    </div> : <button className="primary">{t('Fissa appuntamento')}</button>}
+  </form>
+}
 
-  function updateOrder(order, status) {
-    if (status === 'received') setStock((units) => units + order.units)
-    setOrders((previous) => previous.map((entry) => entry.id === order.id ? { ...entry, status } : entry))
-    setNotice(status === 'received' ? 'Consegna registrata e scorte aggiornate.' : 'Ordine incluso nelle consegne attese.')
-  }
-
-  return (
-    <main className="shell manager" id="main" ref={main} tabIndex={-1}>
-      <div className="page-heading"><h1>{t('Scorte di dupilumab')}</h1><p>{t('Proiezione mensile del fabbisogno, delle consegne e delle unità disponibili.')}</p></div>
-      <dl className="stock-summary">
-        <div><dt>{t('Scorte disponibili')}</dt><dd>{numberFormat.format(stock)} <small>{t('unità')}</small></dd></div>
-        <div><dt>{t('Pazienti approvati')}</dt><dd>{ready ? numberFormat.format(historicalCount + approved) : '—'}</dd></div>
-        <div><dt>{t('Primo ammanco previsto')}</dt><dd className={shortage && ready ? 'shortage' : ''}>
-          {ready ? shortage ? shortage.label : t('Nessuno nei prossimi 6 mesi') : '—'}
-        </dd></div>
-      </dl>
-      <section className="panel projection" aria-labelledby="projection-heading">
-        <div className="panel-heading">
-          <div><h2 id="projection-heading">{t('Proiezione mensile')}</h2>
-            <p>{ready ? en ? `${historicalCount} historical patients with simulated plans · ${approved} newly approved · ${pending} pending` : `${historicalCount} pazienti della coorte storica con piani simulati · ${approved} nuovi approvati · ${pending} in attesa` : t('Coorte storica in caricamento')}</p>
-          </div>
-          <fieldset className="scenario choices">
-            <legend>Scenario</legend>
-            <label><input className="visually-hidden" type="radio" name="scenario" checked={!includePending}
-              onChange={() => setIncludePending(false)} /><span>{t('Solo approvati')}</span></label>
-            <label><input className="visually-hidden" type="radio" name="scenario" checked={includePending}
-              onChange={() => setIncludePending(true)} /><span>{t('Includi in attesa')}</span></label>
-          </fieldset>
+export function TreatmentReport({ patient, schedule, temporal, retry, back, directory }) {
+  const { t, formatDate, numberFormat } = useLanguage()
+  const { values, visits, result } = patient
+  const hasPlan = patient.status === 'approved'
+  const last = visits.at(-1)
+  const data = temporal.data
+  const next = data?.forecast[0]
+  const unit = t('× 10³ cellule/µL')
+  const format = value => numberFormat.format(value)
+  return <>
+    <div className="page-heading doctor-heading">
+      <div className="sheet-title">
+        <button className="secondary back-button" aria-label={t('Tutti i pazienti')} onClick={directory}><Icon name="back" /></button>
+        <h1>{t('Resoconto trattamento')}</h1>
+      </div>
+      <button type="button" className="secondary" onClick={back}><Icon name="back" /> {t('Torna ai risultati')}</button>
+    </div>
+    <section className="panel report">
+      <div className="patient-line">
+        <div><h2>{patientName(t, patient)}</h2>
+          <p>{t(values.sex === 'F' ? 'Femminile' : 'Maschile')} · {values.age} {t('anni')} {t('al basale')} · T0 · {formatDate(patient.baselineDate)}</p>
         </div>
-        {cohort.status === 'error' ? (
-          <div className="panel-empty" role="status">{t('Coorte storica non disponibile. Avvia il server Python e riprova.')} <button className="secondary" type="button" onClick={retryCohort}>{t('Riprova')}</button></div>
-        ) : !ready ? <p className="panel-empty" role="status">{t('Caricamento della coorte storica…')}</p> : (
-          <div className="table-scroll" tabIndex={0} role="region" aria-label={t('Proiezione delle scorte per mese')}>
-            <table className="data-table">
-              <thead><tr><th scope="col">{t('Mese')}</th><th scope="col">{t('Fabbisogno')}</th><th scope="col">{t('Consegne attese')}</th><th scope="col">{t('Saldo a fine mese')}</th></tr></thead>
-              <tbody>{rows.map((row) => (
-                <tr key={row.key}><th scope="row">{row.label}</th>
-                  <td><span className="demand-cell"><span className="demand-track" aria-hidden="true"><span style={{ width: `${row.demand / greatestDemand * 100}%` }} /></span>{numberFormat.format(row.demand)}</span></td>
-                  <td>{numberFormat.format(row.incoming)}</td><td className={row.balance < 0 ? 'shortage' : ''}>{numberFormat.format(row.balance)} {t('unità')}</td>
-                </tr>
-              ))}</tbody>
-            </table>
-          </div>
-        )}
-        <p className="projection-note">{t('Scenario demo. I pazienti storici assorbono un’unità al mese. Il saldo somma consegne e consumi del mese.')}</p>
-      </section>
-      <section className="panel orders" aria-labelledby="orders-heading">
-        <div className="panel-heading"><div><h2 id="orders-heading">{t('Ordini e consegne')}</h2><p>{t('Le bozze entrano nella proiezione quando vengono confermate.')}</p></div></div>
-        <form className="plan-form" onSubmit={addOrder}>
-          <div className="field"><label htmlFor="order-units">{t('Unità da ordinare')}</label>
-            <input id="order-units" type="number" min="1" max="99999" required value={orderUnits} onChange={(event) => setOrderUnits(event.target.value)} />
-          </div>
-          <div className="field"><label htmlFor="order-date">{t('Consegna prevista')}</label>
-            <input id="order-date" type="date" min={today} required value={orderDate} onChange={(event) => setOrderDate(event.target.value)} />
-          </div>
-          <button type="submit" className="primary">{t('Salva bozza d’ordine')}</button>
-        </form>
-        <p className="operation-feedback" role="status">{t(notice)}</p>
-        {orders.length > 0 && (
-          <ul className="saved-plans" aria-label={t('Ordini della demo')}>
-            {orders.map((order) => (
-              <li key={order.id}>
-                <span><strong>{numberFormat.format(order.units)} {t('unità')}</strong><small>{formatDate(order.date)}</small></span>
-                <span className="status" data-status={order.status}>{t(orderStatuses[order.status])}</span>
-                {order.status === 'draft' && <button type="button" className="secondary" onClick={() => updateOrder(order, 'ordered')}>{t('Conferma ordine')}</button>}
-                {order.status === 'ordered' && <button type="button" className="secondary" onClick={() => updateOrder(order, 'received')}>{t('Registra consegna')}</button>}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-      <footer>DEEP · Applied Data Science Project</footer>
-    </main>
-  )
+        <div><span>{t('Ultima visita')}</span><strong>{visitLabel(t, last?.month ?? 0)}</strong></div>
+        <div><span>{t('Eosinofili')}</span><strong>{format(last?.value ?? values.eosinophils)} <small>{unit}</small></strong></div>
+      </div>
+      <dl className="report-facts">
+        <div><dt>{t('Piano terapeutico')}</dt><dd>{hasPlan ? 'Dupilumab' : t(statuses[patient.status])}</dd></div>
+        {hasPlan && <>
+          <div><dt>{t('Data di inizio')}</dt><dd>{formatDate(patient.startDate)}</dd></div>
+          <div><dt>{t('Unità al mese')}</dt><dd>{patient.units}</dd></div>
+        </>}
+        <div><dt>{t('Decisione')}</dt><dd>{t(hasPlan ? (patient.continuing ? 'Prosegui trattamento' : 'Inizia trattamento') : (patient.status === 'interrupted' ? 'Non proseguire' : 'Non iniziare'))}</dd></div>
+      </dl>
+      <div className="report-forecasts">
+        {!last && <ForecastCard title={t('Predizione binaria da T0') + ' · ' + result.target.months + ' ' + t('mesi')}
+          detail={`T0–T${result.target.lastVisit} · ${t('Soglia')} ${format(result.target.threshold)} ${unit}`}
+          exceeds={result.predictedClass === 1} />}
+        {next ? <ForecastCard title={t('Previsione temporale') + ' · ' + visitLabel(t, next.month)}
+          detail={`${format(next.value)} ${unit} · ${t('Soglia')} ${format(data.threshold)}`}
+          exceeds={next.value > data.threshold} />
+          : <div className="report-progress" role="status">{temporal.status === 'error'
+            ? <>{t('Previsione temporale non disponibile.')} <button className="secondary" onClick={retry}>{t('Riprova il calcolo')}</button></>
+            : t('Calcolo della traiettoria in corso…')}</div>}
+      </div>
+      <Appointment patient={patient} schedule={schedule} />
+      <button type="button" className="primary report-return" onClick={directory}>{t('Torna ai Pazienti')}</button>
+    </section>
+  </>
 }
 

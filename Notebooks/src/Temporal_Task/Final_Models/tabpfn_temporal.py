@@ -10,7 +10,8 @@ from backend.visit_schedule import visit_index, visit_month
 
 MODEL_NAME = "TabPFN-3.5-Fast"
 THRESHOLD = 0.5
-FORECAST_COUNT = 4
+TEMPORAL_MODE = "reduced"  # "complete": four visits, expandable. "reduced": next visit only.
+FORECAST_COUNTS = {"complete": 4, "reduced": 1}
 FEATURES = [
     "T", "Mesi da visita precedente", "Eosinofili", "Eosinofili Var",
     "Eosinofili media mobile (3T)", "Span (3T)", "Delta Mesi",
@@ -47,7 +48,7 @@ def make_model(seed=42):
     )
 
 
-def forecast_path(model, baseline, visits=()):
+def forecast_path(model, baseline, visits=(), *, mode=TEMPORAL_MODE):
     values = baseline.iloc[0].to_dict()
     weight, height = values["Peso (kg)"], values["Altezza (cm)"]
     values["BMI"] = weight / (height / 100) ** 2 if weight > 0 and height > 0 else math.nan
@@ -60,7 +61,7 @@ def forecast_path(model, baseline, visits=()):
 
     forecast = []
     first = visit_index(history[-1][0]) + 1
-    for index in range(first, first + FORECAST_COUNT):
+    for index in range(first, first + FORECAST_COUNTS[mode]):
         target_month = visit_month(index)
         time, level = history[-1]
         previous_time, previous_level = history[-2] if len(history) > 1 else history[-1]
@@ -82,13 +83,16 @@ def forecast_path(model, baseline, visits=()):
         history.append((target_month, next_level))
         forecast.append({"month": target_month, "value": next_level})
 
-    return {"model": MODEL_NAME, "threshold": THRESHOLD, "forecast": forecast}
+    return {"model": MODEL_NAME, "mode": mode, "threshold": THRESHOLD, "forecast": forecast}
 
 
 class TemporalPredictor:
     """Keep the fitted context in memory and serialize model access across requests."""
 
-    def __init__(self, dataset):
+    def __init__(self, dataset, *, mode=TEMPORAL_MODE):
+        if mode not in FORECAST_COUNTS:
+            raise ValueError(f"Modalità temporale non valida: {mode}")
+        self.mode = mode
         self.dataset = dataset
         self.model = None
         self.lock = Lock()
@@ -100,4 +104,4 @@ class TemporalPredictor:
                 model = make_model()
                 model.fit(features, delta)
                 self.model = model
-            return forecast_path(self.model, baseline, visits)
+            return forecast_path(self.model, baseline, visits, mode=self.mode)

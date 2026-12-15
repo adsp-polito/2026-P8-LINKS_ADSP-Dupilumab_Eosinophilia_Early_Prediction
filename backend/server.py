@@ -15,10 +15,12 @@ import pandas as pd
 from joblib import load
 from backend.visit_schedule import visit_index
 from backend.explanation import LinearExplanation
-from Notebooks.src.Temporal_Task.Final_Models.tabpfn_temporal import TemporalPredictor
+from backend.binary_target import MODEL as DEFAULT_MODEL, TARGET
+from Notebooks.src.Temporal_Task.Final_Models.tabpfn_temporal import (
+    FORECAST_COUNTS, TEMPORAL_MODE, TemporalPredictor,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_MODEL = ROOT / "backend/artifacts/linear_svc.joblib"
 TEMPORAL_CSV = ROOT / "Datasets/Processed/Dataset Dupilumab Temporal - T_total.csv"
 MAX_REQUEST_BYTES = 8192
 LOGGER = logging.getLogger("deep.predict")
@@ -128,6 +130,16 @@ def temporal_request(payload):
     return baseline, history
 
 
+def binary_prediction(pipeline, frame):
+    encoded = pipeline[:-1].transform(frame)
+    model = pipeline["model"]
+    score = float(model.decision_function(encoded)[0])
+    if not math.isfinite(score):
+        raise ValueError("Punteggio LinearSVC non valido.")
+    # LinearSVC assigns ties to the first class.
+    return int(model.classes_[int(score > 0)]), encoded, score
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, pipeline, cohort=None, temporal=None, explainer=None, **kwargs):
         self.explainer = explainer
@@ -192,17 +204,18 @@ class Handler(SimpleHTTPRequestHandler):
         LOGGER.info("[%s] Dati validati, inferenza LinearSVC avviata", request_id)
         inference_started = perf_counter()
         try:
-            predicted_class = int(self.pipeline.predict(frame)[0])
+            predicted_class, encoded, score = binary_prediction(self.pipeline, frame)
         except Exception as error:
             return reply(500, {"error": "Inferenza non riuscita."}, f"Inferenza fallita ({type(error).__name__})")
         explanation = None
         if self.explainer is not None:
             try:
-                explanation = self.explainer.explain(frame)
+                explanation = self.explainer.explain(frame, encoded, score)
             except Exception as error:
                 LOGGER.warning("SHAP non disponibile (%s)", type(error).__name__)
         inference_ms = (perf_counter() - inference_started) * 1000
-        reply(200, {"predictedClass": predicted_class, "model": "LinearSVC", "shap": explanation},
+        reply(200, {"predictedClass": predicted_class, "model": "LinearSVC", "shap": explanation,
+                    "target": self.pipeline.binary_target_},
               f"Inferenza completata in {inference_ms:.0f} ms")
 
     def do_GET(self):
@@ -225,6 +238,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path, default=DEFAULT_MODEL)
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--temporal-mode", choices=FORECAST_COUNTS, default=TEMPORAL_MODE)
     parser.add_argument("--frontend", type=Path, default=ROOT / "frontend/dist")
     args = parser.parse_args()
     frontend = args.frontend.resolve()
@@ -233,6 +247,8 @@ def main():
     if not args.model.is_file():
         parser.exit(1, "Artefatto assente. Esegui python -m backend.train dalla radice del progetto.\n")
     pipeline = load(args.model)
+    if getattr(pipeline, "binary_target_", None) != TARGET:
+        parser.exit(1, "Orizzonte binario incompatibile. Esegui python -m backend.train.\n")
     os.environ.setdefault("TABPFN_NO_BROWSER", "true")
     try:
         cohort = demo_cohort(TEMPORAL_CSV)
@@ -246,7 +262,7 @@ def main():
         LOGGER.warning("Riferimento SHAP non disponibile (%s)", type(error).__name__)
         explainer = None
     handler = partial(Handler, pipeline=pipeline, cohort=cohort, explainer=explainer,
-                      temporal=TemporalPredictor(TEMPORAL_CSV), directory=str(frontend))
+                      temporal=TemporalPredictor(TEMPORAL_CSV, mode=args.temporal_mode), directory=str(frontend))
     with ThreadingHTTPServer(("127.0.0.1", args.port), handler) as server:
         print(f"DEEP disponibile su http://127.0.0.1:{server.server_port}", flush=True)
         try:
