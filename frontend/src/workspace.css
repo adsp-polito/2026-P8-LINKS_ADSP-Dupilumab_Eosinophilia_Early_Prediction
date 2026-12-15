@@ -266,4 +266,10 @@
   .registry .saved-plans > li { padding-right: 0; }
   .registry .intro-actions { padding-right: 54px; }
 }
+.delete-dialog { width: min(420px, calc(100% - 32px)); padding: 22px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: var(--surface); }
+.delete-dialog::backdrop { background: #15363c66; }
+.delete-dialog p { margin-top: 8px; color: var(--muted); }
+.delete-dialog > div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.delete-dialog .primary { background: #963c26; }
+.delete-dialog .primary:hover { background: #78301e; }
 

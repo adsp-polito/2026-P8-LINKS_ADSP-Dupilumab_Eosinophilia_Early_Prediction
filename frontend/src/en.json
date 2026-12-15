@@ -51,8 +51,10 @@
   "Fabbisogno": "Demand",
   "Consegne attese": "Expected deliveries",
   "Saldo a fine mese": "Month-end balance",
+  "Modifica ordine": "Edit order",
+  "Elimina ordine": "Delete order",
+  "Eliminare questo ordine?": "Delete this order?",
   "Nuovo ordine": "New order",
-  "La proiezione delle scorte si aggiorna alla conferma dell'ordine.": "Draft orders are included in the forecast once confirmed.",
   "Unità da ordinare": "Units to order",
   "Consegna prevista": "Expected delivery",
   "Crea bozza": "Create draft",
@@ -219,7 +221,6 @@
   "Simulazione attiva": "Simulation active",
   "Stato": "Status",
   "simulazione": "simulated",
-  "Scorte basse se il saldo non copre un altro mese allo stesso ritmo. Un saldo negativo indica unità mancanti.": "Low stock means the balance cannot cover another month at the same rate. A negative balance indicates a shortfall.",
   "Coperto": "Covered",
   "Scorte basse": "Low stock",
   "Deficit": "Deficit",
@@ -238,5 +239,7 @@
   "Usa per un ordine": "Use for an order",
   "Costo totale stimato": "Estimated total cost",
   "Piano": "Plan",
-  "Solo piano · scheda clinica non disponibile": "Plan only · clinical record unavailable"
+  "Solo piano · scheda clinica non disponibile": "Plan only · clinical record unavailable",
+  "Annulla": "Cancel",
+  "Elimina": "Delete"
 }

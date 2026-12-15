@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { useLanguage } from './language'
 import { usePlanSync } from './usePlanSync'
 import { vialCost, planningMonths, projectStock, stockOutlook } from './planning'
+import { DeleteDialog } from './DeleteDialog'
 import { Icon } from './Icon'
 import { StockChart } from './StockChart'
 
@@ -15,6 +16,8 @@ export function Manager({ orders, setOrders, stock, setStock, today }) {
   const months = planningMonths(today, locale, horizon)
   const [orderDate, setOrderDate] = useState(today)
   const [orderUnits, setOrderUnits] = useState('')
+  const [orderToDelete, setOrderToDelete] = useState(null)
+  const [editingOrder, setEditingOrder] = useState(null)
   const [notice, setNotice] = useState('')
   const main = useRef(null)
   const orderQuantity = useRef(null)
@@ -32,6 +35,12 @@ export function Manager({ orders, setOrders, stock, setStock, today }) {
   const cost = vials => euros.format(vialCost(vials))
   const totalDemand = original.reduce((sum, row) => sum + row.demand, 0)
   const totalIncoming = original.reduce((sum, row) => sum + row.incoming, 0)
+  const draftDeliveries = new Map()
+  for (const order of orders) {
+    if (order.status !== 'draft') continue
+    const key = order.date.slice(0, 7)
+    draftDeliveries.set(key, (draftDeliveries.get(key) ?? 0) + order.units)
+  }
   const duration = n => n + ' ' + t(n === 1 ? 'mese' : 'mesi')
   const horizonLabel = months[0].label + ' – ' + months.at(-1).label
 
@@ -104,6 +113,7 @@ export function Manager({ orders, setOrders, stock, setStock, today }) {
       </dl>
       <div className="stock-analysis">
         <StockChart rows={projection} original={original} shortage={shortage} simulating={valid} />
+        <div className="stock-controls">
         <section className="panel simulator" aria-labelledby="simulation-title">
           <h2 id="simulation-title">{t('Simula una consegna')}</h2>
           <p>{t('La simulazione non modifica scorte e ordini.')}</p>
@@ -115,8 +125,9 @@ export function Manager({ orders, setOrders, stock, setStock, today }) {
           </div>
           <div className="field">
             <label htmlFor="simulation-units">{t('Quantità')} ({t('unità')})</label>
-            <input id="simulation-units" type="number" min="1" max="99999" value={quantity}
+            <input id="simulation-units" type="text" inputMode="numeric" value={quantity}
               placeholder={t('Inserisci quantità')} onChange={event => {
+                if (!/^\d*$/.test(event.target.value)) return
                 setDelivery(month)
                 setQuantity(event.target.value)
               }} />
@@ -133,64 +144,112 @@ export function Manager({ orders, setOrders, stock, setStock, today }) {
             <button className="secondary" onClick={resetSimulation} disabled={!quantity && !delivery}>{t('Azzera')}</button>
           </div>
         </section>
+        </div>
       </div>
-      <section className="panel projection" aria-labelledby="projection-heading">
-        <div className="panel-heading">
-          <h2 id="projection-heading">{t('Proiezione mensile')}</h2>
-          <span>{valid && <b>{t('Simulazione attiva')} · </b>}{horizonLabel}</span>
+      <div className="stock-analysis monthly-analysis">
+        <section className="panel projection" aria-labelledby="projection-heading">
+          <div className="panel-heading">
+            <h2 id="projection-heading">{t('Proiezione mensile')}</h2>
+            <span>{valid && <b>{t('Simulazione attiva')} · </b>}{horizonLabel}</span>
+          </div>
+          <div className="table-scroll" tabIndex={0} role="region" aria-label={t('Proiezione delle scorte per mese')}>
+            <table className="data-table">
+              <thead><tr>{['Mese', 'Fabbisogno', 'Consegne attese', 'Saldo a fine mese', 'Stato'].map(label =>
+                <th scope="col" key={label}>{t(label)}</th>)}</tr></thead>
+              <tbody>{projection.map(row => (
+                <tr key={row.key}>
+                  <th scope="row">{row.label}</th>
+                  <td data-label={t('Fabbisogno')}>{format(row.demand)}<span className="row-cost">{cost(row.demand)}</span></td>
+                  <td data-label={t('Consegne attese')}>
+                    {format(row.incoming)}
+                    {draftDeliveries.has(row.key) && <span className="draft-delivery" title={t('Bozza')}>
+                      <span className="visually-hidden">{t('Bozza')} </span>+{format(draftDeliveries.get(row.key))}
+                    </span>}
+                    <span className="row-cost">{cost(row.incoming)}</span>
+                    {row.simulated > 0 && <small>+{format(row.simulated)} · {cost(row.simulated)} ({t('simulazione')})</small>}</td>
+                  <td data-label={t('Saldo a fine mese')} className={row.balance < 0 ? 'shortage' : ''}>{format(row.balance)} {t('unità')}</td>
+                  <td><span className="status" data-level={row.status}>{t(row.status)}</span></td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </section>
+        <div className="stock-controls">
+          <section className="panel orders" aria-labelledby="orders-heading">
+            <h2 id="orders-heading">{t('Nuovo ordine')}</h2>
+            <form className="order-form" onSubmit={addOrder} aria-labelledby="orders-heading">
+              <div className="field"><label htmlFor="order-units">{t('Unità da ordinare')}</label>
+                <div className="order-quantity">
+                  <input ref={orderQuantity} id="order-units" type="number" min="1" max="99999" required value={orderUnits} onChange={(event) => setOrderUnits(event.target.value)} />
+                  <span aria-hidden="true">{t('unità')}</span>
+                </div>
+              </div>
+              <div className="field"><label htmlFor="order-date">{t('Consegna prevista')}</label>
+                <input id="order-date" type="date" min={today} required value={orderDate} onChange={(event) => setOrderDate(event.target.value)} />
+              </div>
+              <output className="order-cost" htmlFor="order-units">
+                {t('Costo totale stimato')}
+                <strong>{Number.isInteger(+orderUnits) && +orderUnits > 0 && +orderUnits <= 99999 ? cost(+orderUnits) : '—'}</strong>
+              </output>
+              <button type="submit" className="primary">{t('Crea bozza')}</button>
+            </form>
+            <p className="operation-feedback" role="status">{t(notice)}</p>
+            {orders.length > 0 && (
+              <ul className="saved-plans order-list" aria-label={t('Ordini della demo')}>
+                {orders.map(order => (
+                  <li key={order.id}>
+                    {editingOrder?.id === order.id ? (
+                      <form className="order-edit" onSubmit={event => {
+                        event.preventDefault()
+                        setOrders(previous => previous.map(item => item.id === order.id
+                          ? { ...item, units: Number(editingOrder.units), date: editingOrder.date } : item))
+                        setEditingOrder(null)
+                      }}>
+                        <div className="field">
+                          <label htmlFor="edit-order-units">{t('Unità da ordinare')}</label>
+                          <input id="edit-order-units" type="number" min="1" max="99999" required autoFocus
+                            value={editingOrder.units} onChange={event => setEditingOrder({ ...editingOrder, units: event.target.value })} />
+                        </div>
+                        <div className="field">
+                          <label htmlFor="edit-order-date">{t('Consegna prevista')}</label>
+                          <input id="edit-order-date" type="date" min={order.date < today ? order.date : today} required
+                            value={editingOrder.date} onChange={event => setEditingOrder({ ...editingOrder, date: event.target.value })} />
+                        </div>
+                        <div className="appointment-actions">
+                          <button type="submit" className="primary" aria-label={t('Conferma modifica')} title={t('Conferma modifica')}><Icon name="check" /></button>
+                          <button type="button" className="secondary" aria-label={t('Annulla modifica')} title={t('Annulla modifica')}
+                            onClick={() => setEditingOrder(null)}><Icon name="close" /></button>
+                        </div>
+                      </form>
+                    ) : <>
+                      <span><strong>{format(order.units)} {t('unità')}</strong><small>{formatDate(order.date)} · {cost(order.units)}</small></span>
+                      <span className="status" data-status={order.status}>{t(orderStatuses[order.status])}</span>
+                      {order.status !== 'received' && <div className="order-actions">
+                        <button type="button" className="secondary" onClick={() => updateOrder(order, order.status === 'draft' ? 'ordered' : 'received')}>
+                          {t(order.status === 'draft' ? 'Conferma ordine' : 'Registra consegna')}
+                        </button>
+                        <div className="appointment-actions">
+                          <button type="button" className="secondary" aria-label={t('Modifica ordine')} title={t('Modifica ordine')}
+                            onClick={() => setEditingOrder(order)}><Icon name="pencil" /></button>
+                          <button type="button" className="secondary" aria-label={t('Elimina ordine')} title={t('Elimina ordine')} onClick={() => setOrderToDelete(order)}><Icon name="trash" /></button>
+                        </div>
+                      </div>}
+                    </>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         </div>
-        <div className="table-scroll" tabIndex={0} role="region" aria-label={t('Proiezione delle scorte per mese')}>
-          <table className="data-table">
-            <thead><tr>{['Mese', 'Fabbisogno', 'Consegne attese', 'Saldo a fine mese', 'Stato'].map(label =>
-              <th scope="col" key={label}>{t(label)}</th>)}</tr></thead>
-            <tbody>{projection.map(row => (
-              <tr key={row.key}>
-                <th scope="row">{row.label}</th>
-                <td data-label={t('Fabbisogno')}>{format(row.demand)}<span className="row-cost">{cost(row.demand)}</span></td>
-                <td data-label={t('Consegne attese')}>{format(row.incoming)}<span className="row-cost">{cost(row.incoming)}</span>
-                  {row.simulated > 0 && <small>+{format(row.simulated)} · {cost(row.simulated)} ({t('simulazione')})</small>}</td>
-                <td data-label={t('Saldo a fine mese')} className={row.balance < 0 ? 'shortage' : ''}>{format(row.balance)} {t('unità')}</td>
-                <td><span className="status" data-level={row.status}>{t(row.status)}</span></td>
-              </tr>
-            ))}</tbody>
-          </table>
-        </div>
-        <p className="projection-note">{t('Scorte basse se il saldo non copre un altro mese allo stesso ritmo. Un saldo negativo indica unità mancanti.')}</p>
-      </section>
+      </div>
       </>}
-      <section className="panel orders" aria-labelledby="orders-heading">
-        <h2 id="orders-heading">{t('Nuovo ordine')}</h2>
-        <form className="order-form" onSubmit={addOrder} aria-labelledby="orders-heading">
-          <div className="field"><label htmlFor="order-units">{t('Unità da ordinare')}</label>
-            <div className="order-quantity">
-              <input ref={orderQuantity} id="order-units" type="number" min="1" max="99999" required value={orderUnits} onChange={(event) => setOrderUnits(event.target.value)} />
-              <span aria-hidden="true">{t('unità')}</span>
-            </div>
-          </div>
-          <div className="field"><label htmlFor="order-date">{t('Consegna prevista')}</label>
-            <input id="order-date" type="date" min={today} required value={orderDate} onChange={(event) => setOrderDate(event.target.value)} />
-          </div>
-          <output className="order-cost" htmlFor="order-units">
-            {t('Costo totale stimato')}
-            <strong>{Number.isInteger(+orderUnits) && +orderUnits > 0 && +orderUnits <= 99999 ? cost(+orderUnits) : '—'}</strong>
-          </output>
-          <button type="submit" className="primary">{t('Crea bozza')}</button>
-        </form>
-        <p className="order-note">{t("La proiezione delle scorte si aggiorna alla conferma dell'ordine.")}</p>
-        <p className="operation-feedback" role="status">{t(notice)}</p>
-        {orders.length > 0 && (
-          <ul className="saved-plans" aria-label={t('Ordini della demo')}>
-            {orders.map((order) => (
-              <li key={order.id}>
-                <span><strong>{numberFormat.format(order.units)} {t('unità')}</strong><small>{formatDate(order.date)} · {cost(order.units)}</small></span>
-                <span className="status" data-status={order.status}>{t(orderStatuses[order.status])}</span>
-                {order.status === 'draft' && <button type="button" className="secondary" onClick={() => updateOrder(order, 'ordered')}>{t('Conferma ordine')}</button>}
-                {order.status === 'ordered' && <button type="button" className="secondary" onClick={() => updateOrder(order, 'received')}>{t('Registra consegna')}</button>}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      {orderToDelete && <DeleteDialog title={t('Eliminare questo ordine?')}
+        detail={format(orderToDelete.units) + ' ' + t('unità') + ' · ' + formatDate(orderToDelete.date)}
+        onCancel={() => setOrderToDelete(null)} onDelete={() => {
+          setOrders(previous => previous.filter(order => order.id !== orderToDelete.id))
+          setOrderToDelete(null)
+          setNotice('')
+        }} />}
       <footer>DEEP · Applied Data Science Project</footer>
     </main>
   )

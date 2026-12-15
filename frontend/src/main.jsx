@@ -5,6 +5,7 @@ import { demoCases, patientName } from './demoCases'
 import { sections, toBaseline } from './fields'
 import { predict } from './prediction'
 import { useForecast } from './useForecast'
+import { DeleteDialog } from './DeleteDialog'
 import { Manager } from './Manager'
 import { Appointment, Access, PatientPlans, SavedPatients, TreatmentReport } from './Operations'
 import { PredictionDetails } from './PredictionDetails'
@@ -183,6 +184,7 @@ function Doctor({ saving, setSaving, active, patients, setPatients, today }) {
   const [saveError, setSaveError] = useState(false)
   const newId = useRef(null)
 
+  const [patientToDelete, setPatientToDelete] = useState(null)
   const [deleteError, setDeleteError] = useState(false)
 
   async function syncPlan(id, { status, startDate, units }) {
@@ -202,7 +204,8 @@ function Doctor({ saving, setSaving, active, patients, setPatients, today }) {
   }
 
   async function removePatient(patient) {
-    if (saving || !window.confirm(t('Eliminare il paziente e il relativo piano?') + ' ' + patientName(t, patient))) return
+    if (saving) return
+    setPatientToDelete(null)
     setDeleteError(false)
     if (patient.status === 'approved' && !await syncPlan(patient.id, { status: 'interrupted', startDate: null, units: 0 })) {
       setDeleteError(true)
@@ -284,7 +287,7 @@ function Doctor({ saving, setSaving, active, patients, setPatients, today }) {
           }} />
           : view === 'report' ? <TreatmentReport patient={activePatient} schedule={schedule} {...forecast}
             back={() => openPatient(activePatient)} directory={leaveSheet} />
-          : view !== 'sheet' ? <SavedPatients offline={offline} patients={patients} edit={openPatient} remove={removePatient} deleteError={deleteError}
+          : view !== 'sheet' ? <SavedPatients offline={offline} patients={patients} edit={openPatient} remove={setPatientToDelete} deleteError={deleteError}
             create={() => newPatient()} /> : <>
         <div className="page-heading doctor-heading">
           <div className="sheet-title">
@@ -361,6 +364,9 @@ function Doctor({ saving, setSaving, active, patients, setPatients, today }) {
         {following && <Appointment patient={activePatient} schedule={schedule} />}
         </>}
         </>}
+        {patientToDelete && <DeleteDialog title={t('Eliminare il paziente e il relativo piano?')}
+          detail={patientName(t, patientToDelete)} onCancel={() => setPatientToDelete(null)}
+          onDelete={() => removePatient(patientToDelete)} />}
       </main>
   )
 }
