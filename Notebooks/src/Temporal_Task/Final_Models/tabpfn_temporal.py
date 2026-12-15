@@ -5,11 +5,12 @@ from threading import Lock
 
 import pandas as pd
 
+from backend.visit_schedule import visit_index, visit_month
+
 
 MODEL_NAME = "TabPFN-3.5-Fast"
 THRESHOLD = 0.5
-STEP_MONTHS = 3
-FORECAST_MONTHS = (3, 6, 9, 12)
+FORECAST_COUNT = 4
 FEATURES = [
     "T", "Mesi da visita precedente", "Eosinofili", "Eosinofili Var",
     "Eosinofili media mobile (3T)", "Span (3T)", "Delta Mesi",
@@ -50,15 +51,17 @@ def forecast_path(model, baseline, visits=()):
     values = baseline.iloc[0].to_dict()
     weight, height = values["Peso (kg)"], values["Altezza (cm)"]
     values["BMI"] = weight / (height / 100) ** 2 if weight > 0 and height > 0 else math.nan
-    history = [(0.0, values["Eosinofili"])]
+    history = [(0, values["Eosinofili"])]
     for month, observed in visits:
-        if month == 0:
-            history[0] = (month, observed)
-        else:
-            history.append((month, observed))
+        if month <= history[-1][0]:
+            raise ValueError("Ordine delle visite non valido.")
+        visit_index(month)
+        history.append((month, observed))
 
     forecast = []
-    for horizon in FORECAST_MONTHS:
+    first = visit_index(history[-1][0]) + 1
+    for index in range(first, first + FORECAST_COUNT):
+        target_month = visit_month(index)
         time, level = history[-1]
         previous_time, previous_level = history[-2] if len(history) > 1 else history[-1]
         recent = history[-3:]
@@ -66,7 +69,7 @@ def forecast_path(model, baseline, visits=()):
             **values,
             "T": time,
             "Mesi da visita precedente": time - previous_time,
-            "Delta Mesi": STEP_MONTHS,
+            "Delta Mesi": target_month - time,
             "Eosinofili": level,
             "Eosinofili Var": level - previous_level,
             "Eosinofili media mobile (3T)": sum(eos for _, eos in recent) / len(recent),
@@ -76,8 +79,8 @@ def forecast_path(model, baseline, visits=()):
         if not math.isfinite(delta):
             raise ValueError("Il modello ha restituito una variazione non valida.")
         next_level = max(0.0, level + delta)
-        history.append((time + STEP_MONTHS, next_level))
-        forecast.append({"month": horizon, "value": next_level})
+        history.append((target_month, next_level))
+        forecast.append({"month": target_month, "value": next_level})
 
     return {"model": MODEL_NAME, "threshold": THRESHOLD, "forecast": forecast}
 

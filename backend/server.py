@@ -13,6 +13,8 @@ from uuid import uuid4
 
 import pandas as pd
 from joblib import load
+from backend.visit_schedule import visit_index
+from backend.explanation import LinearExplanation
 from Notebooks.src.Temporal_Task.Final_Models.tabpfn_temporal import TemporalPredictor
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -120,12 +122,15 @@ def temporal_request(payload):
         if any(type(value) not in (int, float) or not math.isfinite(value) or value < 0
                for value in (month, eos)) or (history and month <= history[-1][0]):
             raise ValueError("Valori o ordine delle visite non validi.")
+        if visit_index(month) == 0:
+            raise ValueError("T0 appartiene alla scheda basale.")
         history.append((month, eos))
     return baseline, history
 
 
 class Handler(SimpleHTTPRequestHandler):
-    def __init__(self, *args, pipeline, cohort=None, temporal=None, **kwargs):
+    def __init__(self, *args, pipeline, cohort=None, temporal=None, explainer=None, **kwargs):
+        self.explainer = explainer
         self.pipeline = pipeline
         self.cohort = cohort
         self.temporal = temporal
@@ -190,8 +195,14 @@ class Handler(SimpleHTTPRequestHandler):
             predicted_class = int(self.pipeline.predict(frame)[0])
         except Exception as error:
             return reply(500, {"error": "Inferenza non riuscita."}, f"Inferenza fallita ({type(error).__name__})")
+        explanation = None
+        if self.explainer is not None:
+            try:
+                explanation = self.explainer.explain(frame)
+            except Exception as error:
+                LOGGER.warning("SHAP non disponibile (%s)", type(error).__name__)
         inference_ms = (perf_counter() - inference_started) * 1000
-        reply(200, {"predictedClass": predicted_class, "model": "LinearSVC"},
+        reply(200, {"predictedClass": predicted_class, "model": "LinearSVC", "shap": explanation},
               f"Inferenza completata in {inference_ms:.0f} ms")
 
     def do_GET(self):
@@ -228,7 +239,13 @@ def main():
     except (OSError, ValueError, UnicodeError):
         LOGGER.warning("Coorte demo non disponibile.")
         cohort = None
-    handler = partial(Handler, pipeline=pipeline, cohort=cohort,
+    fields = {**NUMERIC_FIELDS, **TEXT_FIELDS, **{k: col for k, (col, _) in CODE_FIELDS.items()}}
+    try:
+        explainer = LinearExplanation(pipeline, fields)
+    except (OSError, KeyError, ValueError, AttributeError) as error:
+        LOGGER.warning("Riferimento SHAP non disponibile (%s)", type(error).__name__)
+        explainer = None
+    handler = partial(Handler, pipeline=pipeline, cohort=cohort, explainer=explainer,
                       temporal=TemporalPredictor(TEMPORAL_CSV), directory=str(frontend))
     with ThreadingHTTPServer(("127.0.0.1", args.port), handler) as server:
         print(f"DEEP disponibile su http://127.0.0.1:{server.server_port}", flush=True)

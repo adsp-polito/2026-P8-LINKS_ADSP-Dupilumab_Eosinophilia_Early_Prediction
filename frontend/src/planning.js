@@ -1,17 +1,15 @@
-export const numberFormat = new Intl.NumberFormat('it-IT')
-
 export function localDate() {
   const today = new Date()
   return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
 }
 
-export function planningMonths(today) {
+export function planningMonths(today, locale = 'it-IT') {
   const [year, month] = today.split('-').map(Number)
   return Array.from({ length: 6 }, (_, index) => {
     const date = new Date(year, month - 1 + index, 1)
     return {
       key: localMonth(date),
-      label: new Intl.DateTimeFormat('it-IT', { month: 'long', year: 'numeric' }).format(date),
+      label: new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(date),
     }
   })
 }

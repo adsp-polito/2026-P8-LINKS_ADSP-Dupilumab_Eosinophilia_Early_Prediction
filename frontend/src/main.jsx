@@ -1,3 +1,4 @@
+import { LanguageProvider, useLanguage } from './language'
 import React, { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { demoValues, isFieldVisible, sections, toBaseline } from './fields'
@@ -5,6 +6,7 @@ import { predict, predictTemporal } from './prediction'
 import { Access, Manager, PatientPlans, SavedPatients } from './Operations'
 import { PredictionDetails } from './PredictionDetails'
 import { localDate, planningMonths } from './planning'
+import { visitMonth } from './visits'
 import './styles.css'
 import './workspace.css'
 
@@ -19,6 +21,7 @@ function Icon({ name, size = 20 }) {
 }
 
 function Field({ field, value, update }) {
+  const { t } = useLanguage()
   const { key, label, options, inline, type, required, integer, min, max, unit, hint } = field
   const common = {
     id: key, name: key, value: value ?? '', required,
@@ -29,13 +32,13 @@ function Field({ field, value, update }) {
     const choices = required ? options : [...options, ['', 'Non rilevato']]
     return (
       <fieldset className="choice-field">
-        <legend>{label}{required && <span className="required" aria-hidden="true"> *</span>}</legend>
+        <legend>{t(label)}{required && <span className="required" aria-hidden="true"> *</span>}</legend>
         <div className="choices">
           {choices.map(([code, name]) => (
             <label key={code}>
               <input className="visually-hidden" type="radio" name={key} value={code}
                 required={required} checked={(value ?? '') === code} onChange={() => update(key, code)} />
-              <span>{name}</span>
+              <span>{t(name)}</span>
             </label>
           ))}
         </div>
@@ -44,29 +47,30 @@ function Field({ field, value, update }) {
   }
   return (
     <div className="field" data-filled={Boolean(value?.trim())}>
-      <label htmlFor={key}>{label}{required && <span className="required" aria-hidden="true"> *</span>}</label>
+      <label htmlFor={key}>{t(label)}{required && <span className="required" aria-hidden="true"> *</span>}</label>
       {options ? (
         <select {...common}>
-          <option value="">Seleziona</option>
-          {options.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+          <option value="">{t('Seleziona')}</option>
+          {options.map(([code, name]) => <option key={code} value={code}>{t(name)}</option>)}
         </select>
       ) : (
         <div className="input-wrap">
-          <input {...common} type={type} min={type === 'number' ? min ?? 0 : undefined} max={max} placeholder={hint}
+          <input {...common} type={type} min={type === 'number' ? min ?? 0 : undefined} max={max} placeholder={t(hint)}
             step={type === 'number' ? integer ? 1 : 'any' : undefined} />
-          {unit && <span className="unit" id={key + '-unit'}>{unit}</span>}
+          {unit && <span className="unit" id={key + '-unit'}>{t(unit)}</span>}
         </div>
       )}
-      {hint && <span className="visually-hidden" id={key + '-hint'}>{hint}</span>}
+      {hint && <span className="visually-hidden" id={key + '-hint'}>{t(hint)}</span>}
     </div>
   )
 }
 
 function FieldGroup({ group, values, update, pending, primary }) {
+  const { t } = useLanguage()
   const fields = group.fields.filter((field) => isFieldVisible(field, values))
   const filled = fields.filter(({ key }) => values[key]?.trim()).length
   const controls = (
-    <fieldset disabled={pending} className="fields" aria-label={group.title}>
+    <fieldset disabled={pending} className="fields" aria-label={t(group.title)}>
       {fields.map((field) => <Field key={field.key} field={field} value={values[field.key]} update={update} />)}
     </fieldset>
   )
@@ -75,8 +79,8 @@ function FieldGroup({ group, values, update, pending, primary }) {
   return (
     <details className="field-group" onInvalidCapture={(event) => { event.currentTarget.open = true }}>
       <summary>
-        <span>{group.title}</span>
-        {filled > 0 && <small>{filled} compilati</small>}
+        <span>{t(group.title)}</span>
+        {filled > 0 && <small>{filled} {t('compilati')}</small>}
       </summary>
       {controls}
     </details>
@@ -84,21 +88,22 @@ function FieldGroup({ group, values, update, pending, primary }) {
 }
 
 function Result({ result }) {
+  const { t, numberFormat } = useLanguage()
   const exceedsThreshold = result.predictedClass === 1
   return (
     <section className="result result-summary" data-ready="true" aria-labelledby="result-title">
       <div className="result-head">
         <span className="result-icon"><Icon name="pulse" size={24} /></span>
-        <h2 id="result-title">Predizione binaria</h2>
+        <h2 id="result-title">{t('Predizione binaria da T0')}</h2>
       </div>
       <div className="result-body">
         <div className="result-value" data-exceeds={exceedsThreshold}>
-          <strong>{exceedsThreshold ? 'Superamento previsto' : 'Nessun superamento previsto'}</strong>
+          <strong>{exceedsThreshold ? t('Superamento previsto') : t('Nessun superamento previsto')}</strong>
         </div>
         <dl className="result-summary-meta">
-          <div><dt>Soglia</dt><dd>0,8 × 10³ cellule/µL</dd></div>
-          <div><dt>Visite</dt><dd>Da T0 a T4</dd></div>
-          <div><dt>Modello</dt><dd>{result.model}</dd></div>
+          <div><dt>{t('Soglia')}</dt><dd>{numberFormat.format(0.8)} {t('× 10³ cellule/µL')}</dd></div>
+          <div><dt>{t('Visite')}</dt><dd>T0–T4 ({visitMonth(4)} {t('mesi')})</dd></div>
+          <div><dt>{t('Modello')}</dt><dd>{result.model}</dd></div>
         </dl>
       </div>
     </section>
@@ -106,6 +111,8 @@ function Result({ result }) {
 }
 
 function Doctor({ active, patients, setPatients, today }) {
+  const { t } = useLanguage()
+  const [view, setView] = useState('directory')
   const [step, setStep] = useState(0)
   const [values, setValues] = useState({})
   const [result, setResult] = useState(null)
@@ -120,8 +127,8 @@ function Doctor({ active, patients, setPatients, today }) {
   const activePatient = patients.find(({ id }) => id === selectedId)
   const temporalRequest = result && JSON.stringify({
     baseline: toBaseline(values),
-    visits: (activePatient?.visits ?? []).map(({ date, value }) => ({
-      month: (Date.parse(date) - Date.parse(baselineDate)) / (86400000 * 30.4375),
+    visits: (activePatient?.visits ?? []).map(({ month, value }) => ({
+      month,
       eosinophils: value,
     })),
   })
@@ -136,7 +143,10 @@ function Doctor({ active, patients, setPatients, today }) {
     )
     return () => controller.abort()
   }, [temporalRequest, temporalKey])
-  useEffect(() => { if (active) doctorPage.current.focus() }, [active])
+  useEffect(() => {
+    if (active) doctorPage.current.focus()
+    else if (view === 'sheet') setView('directory-with-sheet')
+  }, [active, view])
   const resultTitle = useRef(null)
   useEffect(() => { if (active && result) resultTitle.current?.focus() }, [active, result])
   const focusStep = useRef(false)
@@ -164,6 +174,7 @@ function Doctor({ active, patients, setPatients, today }) {
   }
 
   function openPatient(patient) {
+    setView('sheet')
     setSelectedId(patient.id)
     setValues(patient.values)
     setResult(patient.result)
@@ -174,6 +185,7 @@ function Doctor({ active, patients, setPatients, today }) {
   }
 
   function newPatient(example = {}) {
+    setView('sheet')
     setSelectedId(null)
     setBaselineDate(today)
     setPlan({ startDate: today, units: '1' })
@@ -184,7 +196,7 @@ function Doctor({ active, patients, setPatients, today }) {
   function savePatient() {
     const id = crypto.randomUUID()
     setPatients(previous => [...previous, {
-      id, label: 'Paziente demo ' + (previous.length + 1), status: 'pending',
+      id, number: previous.length + 1, status: 'pending',
       values, result, baselineDate, startDate: plan.startDate, units: Number(plan.units), visits: [],
     }])
     setSelectedId(id)
@@ -198,8 +210,7 @@ function Doctor({ active, patients, setPatients, today }) {
 
   function recordVisit(id, visit) {
     setPatients(previous => previous.map(patient => patient.id === id ? {
-      ...patient, visits: [...patient.visits.filter(({ date }) => date !== visit.date), visit]
-        .sort((a, b) => a.date.localeCompare(b.date)),
+      ...patient, visits: [...patient.visits, visit].sort((a, b) => a.month - b.month),
     } : patient))
   }
 
@@ -224,29 +235,38 @@ function Doctor({ active, patients, setPatients, today }) {
 
   return (
       <main className="shell doctor" id={active ? 'main' : undefined} ref={doctorPage} tabIndex={-1} hidden={!active}>
+        {view !== 'sheet' ? <SavedPatients patients={patients} edit={openPatient} today={today}
+          back={view === 'directory-with-sheet' ? () => setView('sheet') : null} create={() => newPatient()}
+          recordVisit={(id, visit) => {
+            recordVisit(id, visit)
+            openPatient(patients.find(patient => patient.id === id))
+          }} /> : <>
         <div className="page-heading doctor-heading">
-          <div><h1 ref={resultTitle} tabIndex={-1}>{result ? 'Risultati della valutazione' : activePatient?.label ?? 'Scheda di valutazione'}</h1>
-            {result && activePatient && <p>{activePatient.label}</p>}
+          <div><h1 ref={resultTitle} tabIndex={-1}>{result ? t('Risultati della valutazione') : activePatient ? `${t('Paziente demo')} ${activePatient.number}` : t('Scheda di valutazione')}</h1>
+            {result && activePatient && <p>{t('Paziente demo')} {activePatient.number}</p>}
           </div>
           <div className="intro-actions">
+            <button type="button" className="secondary" disabled={pending} onClick={() => setView('directory-with-sheet')}>
+              {t('Tutti i pazienti')} ({patients.length})
+            </button>
             {result ? <>
-              <button type="button" className="secondary" onClick={() => { setResult(null); navigate(0) }}>Modifica scheda</button>
-              <button type="button" className="secondary" onClick={() => newPatient()}>Apri una nuova scheda</button>
+              <button type="button" className="secondary" onClick={() => { setResult(null); navigate(0) }}>{t('Modifica scheda')}</button>
+              <button type="button" className="secondary" onClick={() => newPatient()}>{t('Apri una nuova scheda')}</button>
             </> : <button type="button" className="secondary" disabled={pending} onClick={() => newPatient({ ...demoValues })}>
-              <Icon name="sheet" size={17} /> Carica caso fittizio
+              <Icon name="sheet" size={17} /> {t('Carica caso fittizio')}
             </button>}
           </div>
         </div>
         {!result ? <>
           <div className="intake">
-            <nav aria-label="Passaggi della scheda" className="steps" data-step={step}>
+            <nav aria-label={t('Passaggi della scheda')} className="steps" data-step={step}>
               <ol>
                 {sections.map(({ title }, index) => (
                   <li key={title}>
                     <button type="button" aria-current={index === step ? 'step' : undefined}
                       disabled={index > step || pending} onClick={() => index !== step && navigate(index)}>
                       <span className="step-number">{index < step ? <Icon name="check" size={15} /> : index + 1}</span>
-                      {title}
+                      {t(title)}
                     </button>
                   </li>
                 ))}
@@ -254,11 +274,11 @@ function Doctor({ active, patients, setPatients, today }) {
             </nav>
             <form onSubmit={submit} aria-labelledby="section-title">
               <div className="form-content" key={step} data-direction={direction.current}>
-                <h2 id="section-title" tabIndex="-1" ref={setHeading}>{section.title}</h2>
+                <h2 id="section-title" tabIndex="-1" ref={setHeading}>{t(section.title)}</h2>
                 {step === 0 && <div className="field baseline-date">
-                  <label htmlFor="baseline-date">Data della visita basale <span className="required" aria-hidden="true">*</span></label>
+                  <label htmlFor="baseline-date">{t('Data della visita basale (T0)')} <span className="required" aria-hidden="true">*</span></label>
                   <input id="baseline-date" type="date" value={baselineDate} required
-                    max={activePatient?.visits[0]?.date ?? today}
+                    max={today} readOnly={Boolean(activePatient?.visits.length)}
                     onChange={(event) => setBaselineDate(event.target.value)} />
                 </div>}
                 {section.groups.map((group, index) => (
@@ -267,25 +287,25 @@ function Doctor({ active, patients, setPatients, today }) {
                 ))}
               </div>
               <div className="actions">
-                <p className="required-note">* Obbligatorio</p>
-                {error && <p className="error form-error" role="alert">{error}</p>}
-                {step > 0 && <button type="button" className="secondary" disabled={pending} onClick={() => navigate(step - 1)}>Indietro</button>}
+                <p className="required-note">{t('* Obbligatorio')}</p>
+                {error && <p className="error form-error" role="alert">{t(error)}</p>}
+                {step > 0 && <button type="button" className="secondary" disabled={pending} onClick={() => navigate(step - 1)}>{t('Indietro')}</button>}
                 <button type="submit" className="primary" disabled={pending}>
-                  {pending ? 'Predizione in corso…' : lastStep ? 'Esegui predizione' : 'Continua'}
+                  {pending ? t('Predizione in corso…') : lastStep ? t('Esegui predizione') : t('Continua')}
                   <Icon name={lastStep ? 'pulse' : 'arrow'} size={18} />
                 </button>
               </div>
             </form>
           </div>
-          {patients.length > 0 && <section className="panel plans"><div className="panel-heading"><h2>Schede salvate</h2></div>
-            <SavedPatients patients={patients} edit={openPatient} /></section>}
         </> : <>
         <Result result={result} />
-        <PredictionDetails temporal={temporal.key === temporalKey ? temporal : { status: 'loading' }}
+        <PredictionDetails shap={result.shap} temporal={temporal.key === temporalKey ? temporal : { status: 'loading' }}
+          observations={[{ month: 0, value: Number(values.eosinophils) }, ...(activePatient?.visits ?? [])]}
           retry={() => setTemporalAttempt(attempt => attempt + 1)} />
-        <PatientPlans patients={patients} draft={result ? { ...plan, id: selectedId, status: activePatient?.status } : null}
-          today={today} changePlan={(change) => setPlan({ ...plan, ...change })} edit={openPatient} save={savePatient} decide={decide}
+        <PatientPlans draft={{ ...plan, id: selectedId, status: activePatient?.status }}
+          today={today} changePlan={(change) => setPlan({ ...plan, ...change })} save={savePatient} decide={decide}
           activePatient={activePatient} recordVisit={recordVisit} />
+        </>}
         </>}
         <footer>DEEP · Applied Data Science Project</footer>
       </main>
@@ -293,11 +313,12 @@ function Doctor({ active, patients, setPatients, today }) {
 }
 
 function App() {
+  const { t, en, locale, setLanguage } = useLanguage()
   const [role, setRole] = useState(null)
   const [patients, setPatients] = useState([])
   const [stock, setStock] = useState(180)
   const [today] = useState(localDate)
-  const [months] = useState(() => planningMonths(today))
+  const months = planningMonths(today, locale)
   const [orders, setOrders] = useState(() => [
     { id: 'demo-incoming', units: 80, date: months[1].key + '-12', status: 'ordered' },
   ])
@@ -324,17 +345,26 @@ function App() {
 
   return (
     <>
-      <a className="skip" href="#main">Vai al contenuto</a>
+      <a className="skip" href="#main">{t('Vai al contenuto')}</a>
       <header className="topbar">
         <div className="shell topbar-inner">
           <div className="brand"><span className="brand-mark"><Icon name="pulse" size={23} /></span><strong>DEEP</strong></div>
           <span className="header-detail">Dupilumab Eosinophilia Early Prediction</span>
-          {role && <nav className="role-nav" aria-label="Area di lavoro">
-            <button type="button" aria-current={role === 'doctor' ? 'page' : undefined} onClick={() => setRole('doctor')}>Medico</button>
+          {role && <nav className="role-nav" aria-label={t('Area di lavoro')}>
+            <button type="button" aria-current={role === 'doctor' ? 'page' : undefined} onClick={() => setRole('doctor')}>{t('Medico')}</button>
             <button type="button" aria-current={role === 'manager' ? 'page' : undefined} onClick={() => setRole('manager')}>Resource manager</button>
-            <button type="button" onClick={() => setRole(null)}>Accesso demo</button>
+            <button type="button" onClick={() => setRole(null)}>{t('Accesso demo')}</button>
           </nav>}
-          {!role && <span className="demo-badge"><i /> Modalità demo</span>}
+          {!role && <span className="demo-badge"><i /> {t('Modalità demo')}</span>}
+          <button type="button" className="language-toggle" lang={en ? 'it' : 'en'}
+            title={en ? 'Passa all’italiano' : 'Switch to English'}
+            aria-label={en ? 'Passa all’italiano' : 'Switch to English'}
+            onClick={() => setLanguage(en ? 'it' : 'en')}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+              <circle cx="12" cy="12" r="10" /><ellipse cx="12" cy="12" rx="4" ry="10" /><path d="M2 12h20" />
+            </svg>
+            {en ? 'IT' : 'EN'}
+          </button>
         </div>
       </header>
       {!role && <Access choose={setRole} />}
@@ -345,4 +375,4 @@ function App() {
   )
 }
 
-createRoot(document.getElementById('root')).render(<App />)
+createRoot(document.getElementById('root')).render(<LanguageProvider><App /></LanguageProvider>)
