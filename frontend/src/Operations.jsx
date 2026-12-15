@@ -31,7 +31,7 @@ export function Access({ choose }) {
   )
 }
 
-export function SavedPatients({ patients, edit, create }) {
+export function SavedPatients({ offline, patients, edit, create, remove, deleteError }) {
   const { t, numberFormat, formatDate } = useLanguage()
   return (
     <>
@@ -41,10 +41,17 @@ export function SavedPatients({ patients, edit, create }) {
         <button className="primary" onClick={create}><Icon name="plus" />{t('Nuovo paziente')}</button>
       </div>
     </div>
+    {offline && <p role="alert" className="error">{t('Sincronizzazione non disponibile. I dati potrebbero non essere aggiornati.')}</p>}
+    {deleteError && <p className="error" role="alert">{t('Eliminazione non riuscita. Controlla il server e riprova.')}</p>}
     {patients.length > 0 && <section className="panel registry" aria-label={t('Elenco pazienti')}>
     <ul className="saved-plans" aria-label={t('Schede fittizie salvate')}>
-      {patients.map((patient) => patient.draft ? (
+      {patients.map(patient => (
         <li key={patient.id}>
+          {patient.planOnly ? <>
+            <span><strong>{patientName(t, patient)}</strong><small>{t('Data di inizio')} · {formatDate(patient.startDate)}</small></span>
+            <span>{t('Unità al mese')} · {patient.units}<small>{t('Solo piano · scheda clinica non disponibile')}</small></span>
+            <span className="status" data-status="approved">{t('Approvato')}</span>
+          </> : patient.draft ? <>
           <span><strong>{patientName(t, patient)}</strong></span>
           <span>{t(patient.draft.view === 'followup' ? 'Visita di follow-up'
             : patient.draft.result ? 'Piano terapeutico' : sections[patient.draft.step].title)}</span>
@@ -54,9 +61,7 @@ export function SavedPatients({ patients, edit, create }) {
               {t('Riprendi compilazione')} <Icon name="arrow" size={16} />
             </button>
           </div>
-        </li>
-      ) : (
-        <li key={patient.id}>
+          </> : <>
           <span><strong>{patientName(t, patient)}</strong><small>T0 · {formatDate(patient.baselineDate)}</small></span>
           <span>{t('Ultima visita')} · {visitLabel(t, patient.visits.at(-1)?.month ?? 0)}
             <small>{t('Eosinofili')} {numberFormat.format(patient.visits.at(-1)?.value ?? patient.values.eosinophils)} {t('× 10³ cellule/µL')}</small>
@@ -69,6 +74,11 @@ export function SavedPatients({ patients, edit, create }) {
             <Icon name="plus" size={16} />{t('Aggiungi visita')}
           </button>
           </div>
+          </>}
+          <button type="button" className="secondary delete-patient" title={t('Elimina paziente')}
+            aria-label={t('Elimina paziente') + ' · ' + patientName(t, patient)} onClick={() => remove(patient)}>
+            <Icon name="trash" size={18} />
+          </button>
         </li>
       ))}
     </ul>

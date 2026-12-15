@@ -48,3 +48,9 @@ Per ogni scheda `POST /api/predict` restituisce in `shap` la media di riferiment
 La regola condivisa si trova in [visit_schedule.json](../frontend/visit_schedule.json). T0, T1, T2, T3 e T4 corrispondono ai mesi 0, 1, 3, 6 e 12 dalla prima visita. Da T4 si procede ogni sei mesi. Le visite mancanti non rinumerano quelle successive.
 
 La data facoltativa usa la differenza tra mesi di calendario. T0 si registra nella scheda basale. Per i controlli il campo API `month` indica sempre i mesi da T0, anche nella risposta. La colonna `T` del CSV temporale contiene i mesi trascorsi. Il modello riceve come `Delta Mesi` la distanza tra la misura corrente e la prossima visita prevista.
+
+## Piani del gestionale
+
+Il server crea `backend/resources.sqlite3` al primo avvio. `POST /api/resources/plans` salva o aggiorna l’assegnazione per UUID, data di inizio e unità mensili. Un trattamento interrotto o mai iniziato rimuove l’eventuale assegnazione. `GET /api/resources/plans` restituisce esclusivamente conteggi e unità per mese di inizio. Il database è locale, escluso da Git e destinato alla demo con dati fittizi.
+
+La vista medico legge i piani attivi tramite `GET /api/doctor/plans` (UUID, data di inizio e unità mensili). La demo locale non ha autenticazione e il selettore del ruolo non limita l’accesso agli endpoint. Usare solo dati fittizi.

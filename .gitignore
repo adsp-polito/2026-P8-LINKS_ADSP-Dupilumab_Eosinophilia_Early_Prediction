@@ -16,3 +16,4 @@ __pycache__/
 reports/numeric_distributions/riepilogo.csv
 Notebooks/src/Binary_Task/credentials.json
 Notebooks/src/Temporal_Task/credentials_temporal.json
+backend/resources.sqlite3*

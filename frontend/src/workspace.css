@@ -259,4 +259,11 @@
 .appointment input:read-only { background: #f2f7f7; border-color: var(--line); }
 .status[data-status="interrupted"] { background: #ffe9dc; color: #854310; }
 .registry .status { white-space: normal; }
+.registry .saved-plans > li { position: relative; padding-right: 56px; }
+.registry .delete-patient { position: absolute; bottom: 18px; right: 0; width: 44px; padding: 0; color: #963c26; }
+.registry .delete-patient:not(:disabled):hover { background: #ffe9dc; border-color: #dcad9d; }
+@media (max-width: 900px) {
+  .registry .saved-plans > li { padding-right: 0; }
+  .registry .intro-actions { padding-right: 54px; }
+}
 

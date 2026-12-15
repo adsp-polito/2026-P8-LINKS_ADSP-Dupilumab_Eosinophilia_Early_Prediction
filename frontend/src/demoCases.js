@@ -39,6 +39,7 @@ export const demoCases = {
 }
 
 export function patientName(t, patient) {
+  if (patient.planOnly) return t('Piano') + ' · ' + patient.id.slice(0, 8)
   const id = patient.draft?.demoId ?? patient.demoId
   return id ? `${t('Paziente')} ${id}` : `${t('Paziente demo')} ${patient.number}`
 }

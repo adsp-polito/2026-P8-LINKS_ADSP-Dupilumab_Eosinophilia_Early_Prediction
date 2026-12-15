@@ -1,6 +1,6 @@
 """Serve the DEEP frontend and its local inference endpoint."""
 import argparse
-import csv
+import sqlite3
 import json
 import logging
 import math
@@ -13,6 +13,7 @@ from uuid import uuid4
 
 import pandas as pd
 from joblib import load
+from backend import resources
 from backend.visit_schedule import visit_index
 from backend.explanation import LinearExplanation
 from backend.binary_target import MODEL as DEFAULT_MODEL, TARGET
@@ -100,15 +101,6 @@ def baseline_frame(payload):
     return pd.DataFrame([row])
 
 
-def demo_cohort(path):
-    with path.open(encoding="utf-8-sig", newline="") as source:
-        rows = csv.DictReader(source)
-        if "ID" not in (rows.fieldnames or []):
-            raise ValueError("ID assente nel dataset temporale.")
-        patient_ids = {(row["ID"] or "").strip() for row in rows}
-        return {"patientCount": len(patient_ids - {""})}
-
-
 def temporal_request(payload):
     if not isinstance(payload, dict) or set(payload) != {"baseline", "visits"}:
         raise ValueError("Richiesta temporale non valida.")
@@ -141,10 +133,9 @@ def binary_prediction(pipeline, frame):
 
 
 class Handler(SimpleHTTPRequestHandler):
-    def __init__(self, *args, pipeline, cohort=None, temporal=None, explainer=None, **kwargs):
+    def __init__(self, *args, pipeline, temporal=None, explainer=None, **kwargs):
         self.explainer = explainer
         self.pipeline = pipeline
-        self.cohort = cohort
         self.temporal = temporal
         super().__init__(*args, **kwargs)
 
@@ -161,7 +152,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(content)
 
     def do_POST(self):
-        if self.path not in {"/api/predict", "/api/predict/temporal"}:
+        if self.path not in {"/api/predict", "/api/predict/temporal", "/api/resources/plans"}:
             return self.send_json(404, {"error": "Endpoint sconosciuto."})
         request_id = uuid4().hex[:8]
         started = perf_counter()
@@ -184,6 +175,14 @@ class Handler(SimpleHTTPRequestHandler):
                 return reply(413, {"error": "Dimensione della scheda non consentita."}, "Dimensione non consentita")
             self.connection.settimeout(5)
             payload = json.loads(self.rfile.read(size))
+            if self.path == "/api/resources/plans":
+                try:
+                    resources.save_plan(payload)
+                except ValueError:
+                    return reply(400, {"error": "Piano non valido."}, "Piano non valido")
+                except sqlite3.Error:
+                    return reply(503, {"error": "Archivio non disponibile."}, "Errore SQLite")
+                return reply(200, {"saved": True}, "Fabbisogno aggiornato")
             if self.path == "/api/predict/temporal":
                 frame, visits = temporal_request(payload)
             else:
@@ -219,14 +218,16 @@ class Handler(SimpleHTTPRequestHandler):
               f"Inferenza completata in {inference_ms:.0f} ms")
 
     def do_GET(self):
-        if self.path != "/api/demo/cohort":
+        if self.path not in {"/api/resources/plans", "/api/doctor/plans"}:
             return super().do_GET()
         port = self.server.server_port
         if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
             return self.send_json(403, {"error": "Host non autorizzato."})
-        if self.cohort is None:
-            return self.send_json(503, {"error": "Coorte storica non disponibile."})
-        return self.send_json(200, self.cohort)
+        try:
+            plans = resources.allocations() if self.path == "/api/doctor/plans" else resources.summary()
+        except sqlite3.Error:
+            return self.send_json(503, {"error": "Archivio non disponibile."})
+        return self.send_json(200, plans)
 
     def list_directory(self, path):
         self.send_error(404)
@@ -250,18 +251,14 @@ def main():
     if getattr(pipeline, "binary_target_", None) != TARGET:
         parser.exit(1, "Orizzonte binario incompatibile. Esegui python -m backend.train.\n")
     os.environ.setdefault("TABPFN_NO_BROWSER", "true")
-    try:
-        cohort = demo_cohort(TEMPORAL_CSV)
-    except (OSError, ValueError, UnicodeError):
-        LOGGER.warning("Coorte demo non disponibile.")
-        cohort = None
+    resources.initialize()
     fields = {**NUMERIC_FIELDS, **TEXT_FIELDS, **{k: col for k, (col, _) in CODE_FIELDS.items()}}
     try:
         explainer = LinearExplanation(pipeline, fields)
     except (OSError, KeyError, ValueError, AttributeError) as error:
         LOGGER.warning("Riferimento SHAP non disponibile (%s)", type(error).__name__)
         explainer = None
-    handler = partial(Handler, pipeline=pipeline, cohort=cohort, explainer=explainer,
+    handler = partial(Handler, pipeline=pipeline, explainer=explainer,
                       temporal=TemporalPredictor(TEMPORAL_CSV, mode=args.temporal_mode), directory=str(frontend))
     with ThreadingHTTPServer(("127.0.0.1", args.port), handler) as server:
         print(f"DEEP disponibile su http://127.0.0.1:{server.server_port}", flush=True)

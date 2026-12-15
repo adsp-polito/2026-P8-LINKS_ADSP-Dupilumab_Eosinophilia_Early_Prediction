@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { predict, predictTemporal } from '../src/prediction.js'
 import { demoCases } from '../src/demoCases.js'
 import { temporalInput, toBaseline } from '../src/fields.js'
-import { planningMonths, stockOutlook, projectStock, treatmentStatus } from '../src/planning.js'
+import { vialCost, reconcilePlans, planningMonths, stockOutlook, projectStock, treatmentStatus } from '../src/planning.js'
 
 test('both requests respect cancellation', async t => {
   const signal = AbortSignal.abort()
@@ -22,11 +22,11 @@ test('rejects a binary prediction beyond T3', async t => {
 
 test('stock includes approved plans from their start month and confirmed deliveries only', () => {
   const rows = projectStock({
-    historicalCount: 1, stock: 5, months: [{ key: '2026-01' }, { key: '2026-02' }],
-    patients: [{ status: 'untreated', startDate: null }, { status: 'approved', startDate: '2026-02-01', units: 2 }],
+    stock: 5, months: [{ key: '2026-01' }, { key: '2026-02' }],
+    plans: [{ month: '2026-02', count: 1, units: 2 }],
     orders: ['draft', 'ordered', 'received'].map(status => ({ status, date: '2026-02-01', units: 3 })),
   })
-  assert.deepEqual(rows.map(row => row.balance), [4, 4])
+  assert.deepEqual(rows.map(row => row.balance), [5, 6])
 })
 
 test('follow-up uses the latest measurements, demographic data and separate eosinophil history', () => {
@@ -79,7 +79,7 @@ test('only an existing treatment that has started can be interrupted', () => {
 test('a simulation affects only projected balances from the selected month onward', () => {
   const months = planningMonths('2026-12-15', 'it-IT', 12)
   assert.equal(months.at(-1).key, '2027-11')
-  const rows = projectStock({ patients: [], historicalCount: 10, stock: 20, orders: [], months })
+  const rows = projectStock({ plans: [{ month: '2026-12', count: 1, units: 10 }], stock: 20, orders: [], months })
   const before = structuredClone(rows)
   const base = stockOutlook(rows, '2027-01', 0)
   assert.deepEqual(base.projection.slice(0, 3).map(row => row.status), ['Coperto', 'Scorte basse', 'Deficit'])
@@ -94,4 +94,22 @@ test('a simulation affects only projected balances from the selected month onwar
   const covered = stockOutlook(rows.slice(0, 3), '2027-01', 25)
   assert.equal(covered.shortage, undefined)
   assert.equal(covered.coverage, 3)
+})
+
+test('an empty database has no patient demand', () => {
+  const rows = projectStock({ plans: [], orders: [], stock: 180, months: planningMonths('2026-12-15') })
+  assert.ok(rows.every(row => row.demand === 0 && row.balance === 180))
+})
+
+test('allocations reappear after reload without duplicating open records', () => {
+  const plans = [{ id: 'a', units: 2, startDate: '2025-12-01' }, { id: 'b', units: 2, startDate: '2025-12-15' }]
+  const restored = reconcilePlans([], plans)
+  assert.equal(restored.length, 2)
+  assert.ok(restored.every(patient => patient.planOnly))
+  const rows = reconcilePlans([...restored, { id: 'a', values: { age: 48 } }], plans)
+  assert.equal(rows.length, 2)
+  assert.equal(rows[1].values.age, 48)
+  assert.equal(vialCost(rows.reduce((sum, p) => sum + p.units, 0)), 4000)
+  assert.equal(vialCost(0), 0)
+  assert.equal(reconcilePlans(rows, []).filter(p => p.status === 'approved').length, 0)
 })
