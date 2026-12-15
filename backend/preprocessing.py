@@ -1,7 +1,21 @@
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.preprocessing import MultiLabelBinarizer
+
+BASELINE_DATASET = Path(__file__).resolve().parents[1] / "Datasets/Processed/Dataset Dupilumab Baseline.xlsx - Anagrafica.csv"
+
+
+def baseline_features(raw, columns, numeric):
+    features = raw.loc[:, columns].copy()
+    for col in numeric:
+        values = features[col].astype("string").str.strip()
+        european = values.str.contains(",", regex=False, na=False)
+        values = values.mask(european, values.str.replace(".", "", regex=False).str.replace(",", ".", regex=False))
+        features[col] = pd.to_numeric(values, errors="coerce").astype(float)
+    return features
 
 
 class MultiColumnBinarizer(BaseEstimator, TransformerMixin):
@@ -16,7 +30,7 @@ class MultiColumnBinarizer(BaseEstimator, TransformerMixin):
 
 
     def _parse_series(self, series):
-        series = series.fillna("").astype(str) # Missing values become 0
+        series = series.astype("string").fillna("")  # Missing values become empty lists
         parsed = []
         for row in series:
             if not row.strip():

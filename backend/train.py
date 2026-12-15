@@ -16,10 +16,10 @@ from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.svm import LinearSVC
 
-from .preprocessing import MultiColumnBinarizer
+from .preprocessing import BASELINE_DATASET, MultiColumnBinarizer, baseline_features
 
 ROOT = Path(__file__).resolve().parents[1]
-DATASET = ROOT / "Datasets/Processed/Dataset Dupilumab Baseline.xlsx - Anagrafica.csv"
+DATASET = BASELINE_DATASET
 MODEL = ROOT / "backend/artifacts/linear_svc.joblib"
 
 linear_continuous_cols = [
@@ -89,14 +89,8 @@ def smotenc_resample(X, y, fattore, random_state):
 
 def train(dataset=DATASET):
     raw = pd.read_csv(dataset)
-    X_linear = raw.loc[:, linear_features].copy()
+    X_linear = baseline_features(raw, linear_features, linear_numeric)
     y_linear = raw["TARGET"].astype(int)
-
-    for col in linear_numeric:
-        values = X_linear[col].astype("string").str.strip()
-        european = values.str.contains(",", regex=False, na=False)
-        values = values.mask(european, values.str.replace(".", "", regex=False).str.replace(",", ".", regex=False))
-        X_linear[col] = pd.to_numeric(values, errors="coerce").astype(float)
 
     linear_pre = ColumnTransformer([
         ("num_cont", make_pipeline(SimpleImputer(strategy="mean"), StandardScaler()), linear_continuous_cols),

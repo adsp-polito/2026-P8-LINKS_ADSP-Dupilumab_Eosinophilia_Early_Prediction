@@ -25,3 +25,15 @@ export async function predict(baseline) {
   return result
 }
 
+export async function predictTemporal(request, signal) {
+  const response = await fetch('/api/predict/temporal', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: request,
+    signal,
+    cache: 'no-store',
+  })
+  if (!response.ok) throw new Error('Previsione temporale non disponibile.')
+  return response.json()
+}
+

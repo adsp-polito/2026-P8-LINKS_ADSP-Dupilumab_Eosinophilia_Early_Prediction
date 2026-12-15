@@ -8,7 +8,6 @@ const occupations = ['Ufficio', 'Disoccupati', 'Industria', 'Ristorazione', 'San
 export const sections = [
   {
     title: 'Profilo e anamnesi',
-    description: 'Dati demografici, precedenti trattamenti e storia clinica al basale.',
     groups: [
       { title: 'Dati di base', fields: [
         number('age', 'Età', { unit: 'anni', min: 1, required: true, integer: true }),
@@ -35,7 +34,6 @@ export const sections = [
   },
   {
     title: 'Esami di laboratorio',
-    description: 'Trascrivi i valori del prelievo basale nelle unità indicate.',
     groups: [
       { title: 'Eosinofili basali', fields: [
         number('eosinophils', 'Eosinofili', { unit: '× 10³ cellule/µL', required: true }),
@@ -51,7 +49,6 @@ export const sections = [
   },
   {
     title: 'Sintomi e punteggi',
-    description: 'Riporta i punteggi basali disponibili dalla valutazione clinica.',
     groups: [
       { title: 'Punteggi principali', fields: [
         number('act', 'ACT', { integer: true }),
