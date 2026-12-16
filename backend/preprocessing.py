@@ -5,7 +5,7 @@ import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.preprocessing import MultiLabelBinarizer
 
-BASELINE_DATASET = Path(__file__).resolve().parents[1] / "Datasets/Processed/Dataset Dupilumab Baseline.xlsx - Anagrafica.csv"
+BASELINE_DATASET = Path(__file__).resolve().parents[1] / "Datasets/Processed/Dataset Dupilumab Baseline - soglia 0.5 - Anagrafica.csv"
 
 
 def baseline_features(raw, columns, numeric):

@@ -7,3 +7,8 @@ inserire bottoni per la pesca di pazienti veri dal db
 togliere calendar per rifiuti
 
 aggiungi dinamiche nei bottoni
+
+RUNNING_COMMAND: 
+npm --prefix frontend ci
+npm --prefix frontend run build
+python -m backend.server 

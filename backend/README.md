@@ -11,9 +11,9 @@ npm --prefix frontend ci
 npm --prefix frontend run build
 ```
 
-Il training usa le feature del CSV basale e le visite di `Datasets/Raw/Dataset Dupilumab.xlsx`. Esporta `backend/artifacts/linear_svc_6m.joblib`. Il target è almeno una misura osservata di eosinofili strettamente superiore a 0,8 × 10³/µL tra T0 e T3 inclusi (0, 1, 3 e 6 mesi). Il vecchio TARGET del CSV includeva T4 e resta invariato. Si escludono le schede senza alcuna misura nella finestra. Per le schede parziali si considerano solo le misure disponibili.
+Il training usa le feature basali e la colonna `TARGET` di `Datasets/Processed/Dataset Dupilumab Baseline - soglia 0.5 - Anagrafica.csv`. Il target vale 1 se almeno una misura osservata di eosinofili supera 0,5 ? 10?/?L tra T0 e T3 inclusi (0, 1, 3 e 6 mesi), 0 se ci sono misure valide senza superamenti. Le righe con target vuoto sono escluse dal training. La colonna `TARGET LEGACY` conserva le etichette della definizione precedente.
 
-Il CSV non ha ID. Il training richiede una corrispondenza univoca con il foglio originale per sesso, età, altezza, ACT e basofili. Le visite vengono collegate per ID. Il server verifica i metadati del modello e restituisce la finestra in `target`. Il riferimento SHAP resta la coorte basale completa. Le metriche del vecchio modello a 12 mesi non descrivono questa versione.
+Per usare un CSV aggiornato con le stesse feature e una colonna `TARGET` calcolata secondo questa definizione, passa `--dataset "percorso/al/file.csv"` a `python -m backend.train`. Il training esporta `backend/artifacts/linear_svc_binary_6m.joblib`. Il server verifica i metadati dell'artefatto e restituisce nome, finestra e soglia in `target`. Il riferimento SHAP predefinito usa tutte le righe del CSV basale predefinito, comprese quelle con target vuoto.
 
 ## Avvio della demo
 

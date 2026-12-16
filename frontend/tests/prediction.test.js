@@ -13,10 +13,17 @@ test('both requests respect cancellation', async t => {
   await assert.rejects(predictTemporal('{}', signal), { name: 'AbortError' })
 })
 
-test('rejects a binary prediction beyond T3', async t => {
-  t.mock.method(globalThis, 'fetch', async () => Response.json({
-    model: 'LinearSVC', predictedClass: 1, target: { months: 12, lastVisit: 4, threshold: 0.8 },
-  }))
+test('accepts the six-month binary target and rejects legacy targets', async t => {
+  const target = { name: 'TARGET', months: 6, lastVisit: 3, threshold: 0.5 }
+  const response = { model: 'LinearSVC', predictedClass: 1, target }
+  t.mock.method(globalThis, 'fetch', async () => Response.json(response))
+
+  assert.deepEqual(await predict({}), response)
+
+  response.target = { months: 6, lastVisit: 3, threshold: 0.8 }
+  await assert.rejects(predict({}), /non valido/)
+
+  response.target = { ...target, months: 12, lastVisit: 4 }
   await assert.rejects(predict({}), /non valido/)
 })
 

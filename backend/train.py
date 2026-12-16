@@ -17,7 +17,7 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.svm import LinearSVC
 
 from .preprocessing import BASELINE_DATASET, MultiColumnBinarizer, baseline_features
-from .binary_target import MODEL, TARGET, WORKBOOK, training_target
+from .binary_target import MODEL, TARGET, TARGET_COLUMN, training_target
 
 DATASET = BASELINE_DATASET
 
@@ -86,13 +86,20 @@ def smotenc_resample(X, y, fattore, random_state):
     ).fit_resample(X, y)
 
 
-def train(dataset=DATASET, workbook=WORKBOOK):
+def load_training_data(dataset=DATASET):
     raw = pd.read_csv(dataset)
+    outcomes = training_target(raw)
     X_linear = baseline_features(raw, linear_features, linear_numeric)
-    outcomes = training_target(X_linear, workbook)
     X_linear = X_linear.loc[outcomes.notna()].reset_index(drop=True)
     y_linear = outcomes.dropna().astype(int).reset_index(drop=True)
 
+    if set(y_linear) != {0, 1}:
+        raise ValueError(f"Servono entrambe le classi di {TARGET_COLUMN} per il training.")
+
+    return X_linear, y_linear
+
+
+def build_training_pipeline():
     linear_pre = ColumnTransformer([
         ("num_cont", make_pipeline(SimpleImputer(strategy="mean"), StandardScaler()), linear_continuous_cols),
         ("num_discr", make_pipeline(SimpleImputer(strategy="median"), StandardScaler()), linear_discrete_cols),
@@ -118,19 +125,23 @@ def train(dataset=DATASET, workbook=WORKBOOK):
         validate=False,
         kw_args={"fattore": 1.8, "random_state": 0},
     )
-    linear_pipeline = TrainingPipeline([
+    return TrainingPipeline([
         ("pre", linear_pre),
         ("smotenc", linear_smotenc),
         ("post", linear_post),
         ("model", linear_model),
     ])
+
+def train(dataset=DATASET):
+    X_linear, y_linear = load_training_data(dataset)
+    linear_pipeline = build_training_pipeline()
     linear_pipeline.fit(X_linear, y_linear)
     return X_linear, y_linear, linear_pipeline
 
 
-def export(dataset, destination, workbook=WORKBOOK):
-    features, labels, training_pipeline = train(dataset, workbook)
-    print(f"T0–T{TARGET['lastVisit']}: {len(labels)} schede, {labels.sum()} positive")
+def export(dataset, destination):
+    features, labels, training_pipeline = train(dataset)
+    print(f"{TARGET_COLUMN} T0–T{TARGET['lastVisit']}: {len(labels)} schede, {labels.sum()} positive")
     inference_pipeline = Pipeline([
         (name, training_pipeline.named_steps[name])
         for name in ("pre", "post", "model")
@@ -153,10 +164,9 @@ def export(dataset, destination, workbook=WORKBOOK):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", type=Path, default=DATASET)
-    parser.add_argument("--workbook", type=Path, default=WORKBOOK)
     parser.add_argument("--output", type=Path, default=MODEL)
     args = parser.parse_args()
-    export(args.dataset, args.output, args.workbook)
+    export(args.dataset, args.output)
     print(f"Pipeline salvata in {args.output}")
 
 

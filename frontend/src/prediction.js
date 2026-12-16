@@ -25,7 +25,8 @@ async function post(url, body, signal) {
 export async function predict(baseline, signal) {
   const result = await post('/api/predict', JSON.stringify(baseline), signal)
   if (![0, 1].includes(result.predictedClass) || typeof result.model !== 'string' ||
-      result.target?.months !== 6 || result.target.lastVisit !== 3 || !Number.isFinite(result.target.threshold)) {
+      result.target?.name !== 'TARGET' || result.target.months !== 6 ||
+      result.target.lastVisit !== 3 || result.target.threshold !== 0.5) {
     throw new Error('Esito della predizione non valido.')
   }
   return result

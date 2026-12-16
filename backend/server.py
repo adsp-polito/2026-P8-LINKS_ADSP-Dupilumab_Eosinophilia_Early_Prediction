@@ -249,7 +249,7 @@ def main():
         parser.exit(1, "Artefatto assente. Esegui python -m backend.train dalla radice del progetto.\n")
     pipeline = load(args.model)
     if getattr(pipeline, "binary_target_", None) != TARGET:
-        parser.exit(1, "Orizzonte binario incompatibile. Esegui python -m backend.train.\n")
+        parser.exit(1, "Artefatto incompatibile con il target binario. Esegui python -m backend.train.\n")
     os.environ.setdefault("TABPFN_NO_BROWSER", "true")
     resources.initialize()
     fields = {**NUMERIC_FIELDS, **TEXT_FIELDS, **{k: col for k, (col, _) in CODE_FIELDS.items()}}
