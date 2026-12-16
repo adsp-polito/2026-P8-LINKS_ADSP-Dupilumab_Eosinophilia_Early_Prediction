@@ -13,21 +13,22 @@ function axis(values) {
   return { ticks, y: value => (top - value) * 100 / (top - bottom) }
 }
 
-export function StockChart({ rows, original, shortage, simulating }) {
+export function StockChart({ opening, rows, original, shortage, simulating }) {
   const { t, numberFormat } = useLanguage()
   const [active, setActive] = useState(null)
-  const { ticks, y } = axis([...rows, ...original].map(row => row.balance))
-  const x = i => (i + 0.5) * 100 / rows.length
+  const chartRows = [opening, ...rows]
+  const { ticks, y } = axis([...chartRows, ...original].map(row => row.balance))
+  const x = i => (i + 0.5) * 100 / chartRows.length
   const points = data => data.map((row, i) => x(i) + ',' + y(row.balance)).join(' ')
   const format = value => numberFormat.format(value)
   return <section className="panel balance-chart" aria-labelledby="balance-heading">
-    <h2 id="balance-heading">{t('Saldo previsto a fine mese')}</h2>
+    <h2 id="balance-heading">{t('Saldo scorte a fine mese')}</h2>
     <div className="balance-legend">
       <span>{t(simulating ? 'Con simulazione' : 'Saldo previsto')} ({t('unità')})</span>
       {simulating && <span className="original">{t('Senza simulazione')}</span>}
       {shortage && <span className="deficit">{t('Primo deficit')}</span>}
     </div>
-    <div className="balance-plot" data-count={rows.length}>
+    <div className="balance-plot" data-dense={chartRows.length > 10}>
       <div className="negative-zone" style={{ top: y(0) + '%' }} />
       {ticks.map(value => <div key={value} className="balance-grid" data-zero={value === 0}
         style={{ top: y(value) + '%' }}><span>{format(value)}</span></div>)}
@@ -38,10 +39,10 @@ export function StockChart({ rows, original, shortage, simulating }) {
             <stop offset={y(0) + '%'} stopColor="#b65c22" />
           </linearGradient>
         </defs>
-        {simulating && <polyline points={points(original)} stroke="#718a90" strokeDasharray="5 5" strokeWidth="2" />}
-        <polyline points={points(rows)} stroke="url(#balance-color)" strokeWidth="3" />
+        {simulating && <polyline points={points([opening, ...original])} stroke="#718a90" strokeDasharray="5 5" strokeWidth="2" />}
+        <polyline points={points(chartRows)} stroke="url(#balance-color)" strokeWidth="3" />
       </svg>
-      {rows.map((row, i) => {
+      {chartRows.map((row, i) => {
         const first = row === shortage
         const title = row.label + ' · ' + format(row.balance) + ' ' + t('unità')
         return <div key={row.key} className="balance-month" data-first={first}
@@ -54,11 +55,7 @@ export function StockChart({ rows, original, shortage, simulating }) {
           {active === i && <div className="balance-tip" role="tooltip"
             style={{ '--shift': -x(i) + '%', top: y(row.balance) < 50 ? 'calc(var(--level) + 16px)' : undefined, bottom: y(row.balance) >= 50 ? 'calc(100% - var(--level) + 16px)' : undefined }}>
             <strong>{row.label}</strong>
-            <span>{t('Saldo previsto')} <b>{format(row.balance)}</b></span>
-            {simulating && <span>{t('Senza simulazione')} <b>{format(original[i].balance)}</b></span>}
-            <span>{t('Fabbisogno')} <b>{format(row.demand)}</b></span>
-            <span>{t('Consegne attese')} <b>{format(row.incoming)}</b></span>
-            {row.simulated > 0 && <span>{t('Simulazione')} <b>+{format(row.simulated)}</b></span>}
+            <span>{format(row.balance)} {t('unità')}</span>
           </div>}
         </div>
       })}

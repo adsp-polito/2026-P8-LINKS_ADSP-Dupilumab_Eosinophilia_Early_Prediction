@@ -9,6 +9,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from time import perf_counter
+from urllib.parse import parse_qs
 from uuid import uuid4
 
 import pandas as pd
@@ -218,13 +219,18 @@ class Handler(SimpleHTTPRequestHandler):
               f"Inferenza completata in {inference_ms:.0f} ms")
 
     def do_GET(self):
-        if self.path not in {"/api/resources/plans", "/api/doctor/plans"}:
+        path, _, query = self.path.partition("?")
+        if path not in {"/api/resources/plans", "/api/doctor/plans"}:
             return super().do_GET()
         port = self.server.server_port
         if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
             return self.send_json(403, {"error": "Host non autorizzato."})
         try:
-            plans = resources.allocations() if self.path == "/api/doctor/plans" else resources.summary()
+            if path == "/api/doctor/plans":
+                plans = resources.allocations()
+            else:
+                session = parse_qs(query).get("demoSession", [None])[0]
+                plans = resources.summary(demo_session=session)
         except sqlite3.Error:
             return self.send_json(503, {"error": "Archivio non disponibile."})
         return self.send_json(200, plans)

@@ -9,10 +9,10 @@ import { StockChart } from './StockChart'
 const orderStatuses = { draft: 'Bozza', ordered: 'In arrivo', received: 'Ricevuto' }
 
 function isResourceSummary(data) {
-  return Array.isArray(data?.plans) && Number.isSafeInteger(data.consumed) && data.consumed >= 0
+  return Array.isArray(data?.plans) && Array.isArray(data.completed)
 }
 
-export function Manager({ orders, setOrders, stock, setStock, today }) {
+export function Manager({ orders, setOrders, stock, setStock, today, demoSession }) {
   const { t, locale, numberFormat, formatDate } = useLanguage()
   const [horizon, setHorizon] = useState(6)
   const [delivery, setDelivery] = useState('')
@@ -27,9 +27,13 @@ export function Manager({ orders, setOrders, stock, setStock, today }) {
   const orderQuantity = useRef(null)
   useEffect(() => { main.current.focus() }, [])
   const [summary, setSummary] = useState(null)
-  const offline = usePlanSync('/api/resources/plans', setSummary, isResourceSummary)
+  const offline = usePlanSync(`/api/resources/plans?demoSession=${demoSession}`, setSummary, isResourceSummary)
   const plans = summary?.plans ?? []
-  const original = projectStock({ plans, orders, stock, months })
+  const completed = summary?.completed ?? []
+  const original = projectStock({ plans: [...plans, ...completed], orders, stock, months })
+  const received = orders.reduce((total, order) => order.status === 'received' ? total + order.units : total, 0)
+  const [previousMonth] = planningMonths(today, locale, 1, -1)
+  const opening = { ...previousMonth, balance: stock - received }
   const approved = plans.reduce((sum, plan) => sum + plan.count, 0)
   const month = delivery || original.find(row => row.balance < 0)?.key || months[0].key
   const units = Number(quantity)
@@ -101,8 +105,8 @@ export function Manager({ orders, setOrders, stock, setStock, today }) {
         </div>
         <div className="panel">
           <dt>{t('Autonomia stimata')}<Icon name="clock" /></dt>
-          <dd>{approved ? (shortage ? '' : '≥ ') + duration(coverage) : '—'}</dd>
-          <dd>{t(!approved ? 'Nessun consumo previsto' : valid ? 'Con consegna simulata' : 'Con consegne confermate')}</dd>
+          <dd>{totalDemand ? (shortage ? '' : '≥ ') + duration(coverage) : '—'}</dd>
+          <dd>{t(!totalDemand ? 'Nessun consumo previsto' : valid ? 'Con consegna simulata' : 'Con consegne confermate')}</dd>
         </div>
         <div className="panel" data-alert={Boolean(shortage)}>
           <dt>{t('Primo deficit previsto')}<Icon name={shortage ? 'warning' : 'check'} /></dt>
@@ -115,13 +119,9 @@ export function Manager({ orders, setOrders, stock, setStock, today }) {
         <div><dt>{t('Valore in magazzino')}</dt><dd>{cost(stock)}</dd></div>
         <div><dt>{t('Fabbisogno')} · {duration(horizon)}</dt><dd>{cost(totalDemand)}</dd></div>
         <div><dt>{t('Consegne attese')} · {duration(horizon)}</dt><dd>{cost(totalIncoming)}</dd></div>
-        <div className="past-consumption">
-          <dt>{t('Fiale consumate prima delle interruzioni')}</dt>
-          <dd>{format(summary.consumed)} {t('unità')} · {cost(summary.consumed)}</dd>
-        </div>
       </dl>
       <div className="stock-analysis">
-        <StockChart rows={projection} original={original} shortage={shortage} simulating={valid} />
+        <StockChart opening={opening} rows={projection} original={original} shortage={shortage} simulating={valid} />
         <div className="stock-controls">
         <section className="panel simulator" aria-labelledby="simulation-title">
           <h2 id="simulation-title">{t('Simula una consegna')}</h2>

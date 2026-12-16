@@ -10,7 +10,7 @@ import { Manager } from './Manager'
 import { Appointment, Access, PatientPlans, SavedPatients, TreatmentReport } from './Operations'
 import { PredictionDetails } from './PredictionDetails'
 import { usePlanSync } from './usePlanSync'
-import { localDate, reconcilePlans, treatmentStatus } from './planning'
+import { localDate, planningMonths, reconcilePlans, treatmentStatus } from './planning'
 import { decisionDate, visitIndex } from './visits'
 import './styles.css'
 import './workspace.css'
@@ -53,7 +53,7 @@ function savedPlan(patient) {
   }
 }
 
-function Doctor({ saving, setSaving, active, patients, setPatients, today, directoryAction }) {
+function Doctor({ saving, setSaving, active, patients, setPatients, today, directoryAction, demoSession }) {
   const { t } = useLanguage()
   const [view, setView] = useState('directory')
   const [step, setStep] = useState(0)
@@ -193,12 +193,14 @@ function Doctor({ saving, setSaving, active, patients, setPatients, today, direc
 
   function loadCase(id) {
     const example = demoCases[id]
-    const date = (Number(today.slice(0, 4)) - 1) + today.slice(4, 7) + '-15'
+    const previous = planningMonths(today, 'it-IT', 1, -1)[0].key
+    const day = String(Math.min(Number(today.slice(8)), 28)).padStart(2, '0')
+    const date = previous + '-' + day
     newId.current = null
     setSaveError(false)
     setDemoId(id)
     setBaselineDate(date)
-    setPlan({ start: example.start, startDate: date, units: defaultUnits })
+    setPlan({ start: example.start, startDate: today.slice(0, 7) + '-01', units: defaultUnits })
     replaceValues(example.baseline)
     navigate(0)
   }
@@ -214,7 +216,7 @@ function Doctor({ saving, setSaving, active, patients, setPatients, today, direc
     try {
       const response = await fetch('/api/resources/plans', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, status, startDate, units, decisionDate: stopDate ?? null }),
+        body: JSON.stringify({ id, status, startDate, units, decisionDate: stopDate ?? null, demoSession }),
         signal: AbortSignal.timeout(10000),
       })
       return response.ok && (await response.json()).saved === true
@@ -406,6 +408,7 @@ function App() {
   const [patients, setPatients] = useState([])
   const [stock, setStock] = useState(10)
   const [today] = useState(localDate)
+  const [demoSession] = useState(() => crypto.randomUUID())
   const [orders, setOrders] = useState([])
   const directoryAction = useRef(null)
 
@@ -457,9 +460,9 @@ function App() {
       </header>
       {!role && <Access choose={setRole} />}
       <Doctor saving={saving} setSaving={setSaving} active={role === 'doctor'} patients={patients} setPatients={setPatients} today={today}
-        directoryAction={directoryAction} />
+        directoryAction={directoryAction} demoSession={demoSession} />
       {role === 'manager' && <Manager
-        orders={orders} setOrders={setOrders} stock={stock} setStock={setStock} today={today} />}
+        orders={orders} setOrders={setOrders} stock={stock} setStock={setStock} today={today} demoSession={demoSession} />}
       {role === 'doctor' && <footer className="shell">DEEP · Applied Data Science Project</footer>}
     </>
   )

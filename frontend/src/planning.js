@@ -5,12 +5,12 @@ export function localDate() {
   return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
 }
 
-export function planningMonths(today, locale = 'it-IT', length = 6) {
+export function planningMonths(today, locale = 'it-IT', length = 6, offset = 0) {
   const [year, month] = today.split('-').map(Number)
   const full = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' })
   const short = new Intl.DateTimeFormat(locale, { month: 'short' })
   return Array.from({ length }, (_, index) => {
-    const date = new Date(year, month - 1 + index, 1)
+    const date = new Date(year, month - 1 + offset + index, 1)
     return {
       key: localMonth(date),
       label: full.format(date),
@@ -32,7 +32,8 @@ export function treatmentStatus(patient, start, today) {
 export function projectStock({ plans, orders, stock, months }) {
   let balance = stock
   return months.map((month) => {
-    const demand = plans.reduce((total, plan) => plan.month <= month.key ? total + plan.units : total, 0)
+    const demand = plans.reduce((total, plan) =>
+      plan.month <= month.key && (!plan.through || month.key <= plan.through) ? total + plan.units : total, 0)
     const incoming = orders
       .filter((order) => order.status === 'ordered' && order.date.slice(0, 7) === month.key)
       .reduce((total, order) => total + order.units, 0)

@@ -50,6 +50,20 @@ test('follow-up uses the latest measurements, demographic data and separate eosi
   assert.deepEqual(request.visits, [{ month: 1, eosinophils: 0.6 }, { month: 3, eosinophils: 0.7 }])
 })
 
+test('December includes both allocations and January includes only the active plan', () => {
+  const months = planningMonths('2026-12-16', 'it-IT', 3)
+  const [previous] = planningMonths('2026-12-16', 'it-IT', 1, -1)
+  const plans = [
+    { month: '2026-12', units: 2 },
+    { month: '2026-12', through: '2026-12', units: 2 },
+  ]
+  const rows = projectStock({ plans, orders: [], stock: 10, months })
+  assert.equal(previous.key, '2026-11')
+  assert.deepEqual(rows.map(({ demand, balance }) => [demand, balance]), [[4, 6], [2, 4], [2, 2]])
+  const empty = projectStock({ plans: [], orders: [], stock: 10, months })
+  assert.deepEqual(empty.map(row => row.balance), [10, 10, 10])
+})
+
 test('dates respect month ends, appointments, skipped visits and the last visit day', () => {
   const patient = { baselineDate: '2024-01-31', visits: [] }
   assert.equal(visitDates(patient, 1).date, '2024-02-29')
