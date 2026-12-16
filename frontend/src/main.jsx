@@ -1,5 +1,5 @@
 import { LanguageProvider, useLanguage } from './language'
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { demoCases, patientName } from './demoCases'
 import { sections, toBaseline } from './fields'
@@ -11,6 +11,7 @@ import { Appointment, Access, PatientPlans, SavedPatients, TreatmentReport } fro
 import { PredictionDetails } from './PredictionDetails'
 import { usePlanSync } from './usePlanSync'
 import { localDate, reconcilePlans, treatmentStatus } from './planning'
+import { decisionDate, visitIndex } from './visits'
 import './styles.css'
 import './workspace.css'
 import './manager.css'
@@ -47,12 +48,12 @@ const defaultUnits = '2'
 function savedPlan(patient) {
   return {
     start: patient.status === 'approved',
-    startDate: patient.startDate ?? patient.baselineDate,
+    startDate: patient.startDate ?? patient.stopDate ?? patient.baselineDate,
     units: String(patient.units || defaultUnits),
   }
 }
 
-function Doctor({ saving, setSaving, active, patients, setPatients, today }) {
+function Doctor({ saving, setSaving, active, patients, setPatients, today, directoryAction }) {
   const { t } = useLanguage()
   const [view, setView] = useState('directory')
   const [step, setStep] = useState(0)
@@ -127,7 +128,7 @@ function Doctor({ saving, setSaving, active, patients, setPatients, today }) {
     setResult(sheet.result)
     setError('')
     setBaselineDate(sheet.baselineDate)
-    setPlan(sheet.plan ?? savedPlan(patient))
+    setPlan(draft?.plan ?? savedPlan(patient))
     navigate(sheet.step ?? 0)
   }
 
@@ -138,7 +139,10 @@ function Doctor({ saving, setSaving, active, patients, setPatients, today }) {
       const original = savedPlan(activePatient)
       if (result === activePatient.result && values === activePatient.values &&
           baselineDate === activePatient.baselineDate && plan.start === original.start &&
-          plan.startDate === original.startDate && plan.units === original.units) return
+          plan.startDate === original.startDate && plan.units === original.units) {
+        if (activePatient.draft?.view === 'sheet') updatePatient({ draft: null })
+        return
+      }
     } else if (!selectedId && baselineDate === today && !Object.values(values).some(value => value.trim())) return
 
     const draft = { view, demoId, step, values, baselineDate, result, plan }
@@ -152,7 +156,25 @@ function Doctor({ saving, setSaving, active, patients, setPatients, today }) {
   function leaveSheet() {
     cancelPrediction()
     keepDraft()
+    setPatientToDelete(null)
     setView('directory')
+  }
+
+  useImperativeHandle(directoryAction, () => leaveSheet)
+
+  function editAssessment() {
+    if (following) {
+      const visit = activePatient.visits.at(-1)
+      updatePatient({ draft: {
+        view: 'followup', editing: true, plan,
+        index: String(visitIndex(visit.month)), date: visit.date, values: visit.values,
+      } })
+      setView('followup')
+      return
+    }
+
+    setResult(null)
+    navigate(0)
   }
 
   function newPatient() {
@@ -187,12 +209,12 @@ function Doctor({ saving, setSaving, active, patients, setPatients, today }) {
   const [patientToDelete, setPatientToDelete] = useState(null)
   const [deleteError, setDeleteError] = useState(false)
 
-  async function syncPlan(id, { status, startDate, units }) {
+  async function syncPlan(id, { status, startDate, units, stopDate }) {
     setSaving(true)
     try {
       const response = await fetch('/api/resources/plans', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, status, startDate, units }),
+        body: JSON.stringify({ id, status, startDate, units, decisionDate: stopDate ?? null }),
         signal: AbortSignal.timeout(10000),
       })
       return response.ok && (await response.json()).saved === true
@@ -207,7 +229,7 @@ function Doctor({ saving, setSaving, active, patients, setPatients, today }) {
     if (saving) return
     setPatientToDelete(null)
     setDeleteError(false)
-    if (patient.status === 'approved' && !await syncPlan(patient.id, { status: 'interrupted', startDate: null, units: 0 })) {
+    if (patient.status === 'approved' && !await syncPlan(patient.id, { status: 'interrupted', startDate: null, units: 0, stopDate: today })) {
       setDeleteError(true)
       return
     }
@@ -223,11 +245,14 @@ function Doctor({ saving, setSaving, active, patients, setPatients, today }) {
   async function savePatient() {
     if (saving) return
     const id = selectedId ?? (newId.current ??= crypto.randomUUID())
+    const visitDate = decisionDate(activePatient, baselineDate, today)
+    const status = treatmentStatus(activePatient, plan.start, visitDate)
     const changes = {
       draft: null, demoId,
       continuing: following && plan.start && activePatient.status === 'approved',
       appointment: plan.start && activePatient?.baselineDate === baselineDate ? activePatient.appointment : null,
-      status: treatmentStatus(activePatient, plan.start, today), values, result, baselineDate,
+      status, values, result, baselineDate,
+      stopDate: status === 'interrupted' ? activePatient.stopDate ?? visitDate : null,
       startDate: plan.start ? plan.startDate : null,
       units: plan.start ? Number(plan.units) : 0,
     }
@@ -281,9 +306,12 @@ function Doctor({ saving, setSaving, active, patients, setPatients, today }) {
   return (
       <main inert={saving} className="shell doctor" id={active ? 'main' : undefined} ref={doctorPage} tabIndex={-1} hidden={!active}>
         {view === 'followup' ? <FollowUp patient={activePatient} today={today}
-          back={leaveSheet} change={draft => updatePatient({ draft: { ...draft, view: 'followup' } })} save={(visit, decision) => {
+          back={leaveSheet} change={draft => updatePatient({ draft: { ...activePatient.draft, ...draft, view: 'followup' } })} save={(visit, decision) => {
             if (decision !== undefined) setPlan({ ...plan, start: decision })
-            updatePatient({ draft: null, appointment: null, visits: [...activePatient.visits, visit] })
+            const editing = activePatient.draft?.editing
+            const visits = editing ? activePatient.visits.slice(0, -1) : activePatient.visits
+            const appointment = editing && visit.date === activePatient.visits.at(-1).date ? activePatient.appointment : null
+            updatePatient({ draft: null, appointment, visits: [...visits, visit] })
             setView('sheet')
           }} />
           : view === 'report' ? <TreatmentReport patient={activePatient} schedule={schedule} {...forecast}
@@ -292,17 +320,16 @@ function Doctor({ saving, setSaving, active, patients, setPatients, today }) {
             create={() => newPatient()} /> : <>
         <div className="page-heading doctor-heading">
           <div className="sheet-title">
-            <button type="button" className="secondary back-button" disabled={pending} onClick={leaveSheet}
-              aria-label={t('Tutti i pazienti')} title={t('Tutti i pazienti')}><Icon name="back" /></button>
+            <button type="button" className="secondary back-button" disabled={pending} onClick={result ? editAssessment : leaveSheet}
+              aria-label={t(result ? 'Modifica scheda' : 'Tutti i pazienti')}
+              title={t(result ? 'Modifica scheda' : 'Tutti i pazienti')}><Icon name="back" /></button>
             <div><h1 ref={resultTitle} tabIndex={-1}>{result ? t('Risultati della valutazione') : activePatient ? patientName(t, activePatient) : t('Scheda di valutazione')}</h1>
             {result && (activePatient || demoId) && <p>{demoId ? `${t('Paziente')} ${demoId}` : patientName(t, activePatient)}</p>}
             </div>
           </div>
           <div className="intro-actions">
-            {result ? <>
-              {!following && <button type="button" className="secondary" onClick={() => { setResult(null); navigate(0) }}>{t('Modifica scheda')}</button>}
-              <button type="button" className="secondary" onClick={() => newPatient()}>{t('Apri una nuova scheda')}</button>
-            </> : !activePatient && Object.keys(demoCases).map(id =>
+            {result ? <button type="button" className="secondary" onClick={leaveSheet}>{t('Torna ai Pazienti')}</button>
+              : !activePatient && Object.keys(demoCases).map(id =>
               <button key={id} type="button" className="secondary" disabled={pending} aria-pressed={id === demoId}
                 onClick={() => loadCase(id)}>
                 <Icon name="sheet" size={17} /> {t('Paziente')} {id}
@@ -380,6 +407,25 @@ function App() {
   const [stock, setStock] = useState(10)
   const [today] = useState(localDate)
   const [orders, setOrders] = useState([])
+  const directoryAction = useRef(null)
+
+  useEffect(() => {
+    function releaseNumberField(event) {
+      const field = event.target
+      if (!event.ctrlKey && field instanceof HTMLInputElement &&
+          field.type === 'number' && field === document.activeElement) {
+        field.blur()
+      }
+    }
+
+    document.addEventListener('wheel', releaseNumberField, { capture: true, passive: true })
+    return () => document.removeEventListener('wheel', releaseNumberField, true)
+  }, [])
+
+  function navigateRole(key) {
+    if (key === 'doctor') directoryAction.current()
+    setRole(key === 'login' ? null : key)
+  }
 
   return (
     <>
@@ -390,9 +436,9 @@ function App() {
           <span className="header-detail">Dupilumab Eosinophilia Early Prediction</span>
           {role && <nav className="role-nav" aria-label={t('Area di lavoro')}>
             {['doctor', 'manager', 'login'].map(key => {
-              const label = key === 'manager' ? 'Resource manager' : t(key === 'doctor' ? 'Medico' : 'Accesso demo')
+              const label = key === 'manager' ? 'Resource manager' : t(key === 'doctor' ? 'Tutti i pazienti' : 'Accesso demo')
               return <button key={key} type="button" title={label} aria-label={label}
-                disabled={saving} aria-current={role === key ? 'page' : undefined} onClick={() => setRole(key === 'login' ? null : key)}>
+                disabled={saving} aria-current={role === key ? 'page' : undefined} onClick={() => navigateRole(key)}>
                 <Icon name={key} size={22} />
               </button>
             })}
@@ -410,7 +456,8 @@ function App() {
         </div>
       </header>
       {!role && <Access choose={setRole} />}
-      <Doctor saving={saving} setSaving={setSaving} active={role === 'doctor'} patients={patients} setPatients={setPatients} today={today} />
+      <Doctor saving={saving} setSaving={setSaving} active={role === 'doctor'} patients={patients} setPatients={setPatients} today={today}
+        directoryAction={directoryAction} />
       {role === 'manager' && <Manager
         orders={orders} setOrders={setOrders} stock={stock} setStock={setStock} today={today} />}
       {role === 'doctor' && <footer className="shell">DEEP · Applied Data Science Project</footer>}

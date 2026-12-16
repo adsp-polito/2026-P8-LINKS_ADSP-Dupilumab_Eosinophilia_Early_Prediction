@@ -45,7 +45,10 @@ export function SavedPatients({ offline, patients, edit, create, remove, deleteE
     {deleteError && <p className="error" role="alert">{t('Eliminazione non riuscita. Controlla il server e riprova.')}</p>}
     {patients.length > 0 && <section className="panel registry" aria-label={t('Elenco pazienti')}>
     <ul className="saved-plans" aria-label={t('Schede fittizie salvate')}>
-      {patients.map(patient => (
+      {patients.map(patient => {
+        const needsAppointment = patient.status === 'approved' && !patient.planOnly &&
+          !patient.draft && !patient.appointment && patient.visits.length < 48
+        return (
         <li key={patient.id}>
           {patient.planOnly ? <>
             <span><strong>{patientName(t, patient)}</strong><small>{t('Data di inizio')} · {formatDate(patient.startDate)}</small></span>
@@ -70,7 +73,10 @@ export function SavedPatients({ offline, patients, edit, create, remove, deleteE
           <div className="intro-actions">
           <button type="button" className="secondary" onClick={() => edit(patient)}>{t('Apri scheda')}</button>
           <button type="button" className="secondary" onClick={() => edit(patient, 'report')}>{t('Resoconto')}</button>
-          <button type="button" className="primary" onClick={() => edit(patient, 'followup')}>
+          {needsAppointment && <button type="button" className="primary" onClick={() => edit(patient, 'report')}>
+            {t('Fissa appuntamento')}
+          </button>}
+          <button type="button" className={needsAppointment ? 'secondary' : 'primary'} onClick={() => edit(patient, 'followup')}>
             <Icon name="plus" size={16} />{t('Aggiungi visita')}
           </button>
           </div>
@@ -80,7 +86,8 @@ export function SavedPatients({ offline, patients, edit, create, remove, deleteE
             <Icon name="trash" size={18} />
           </button>
         </li>
-      ))}
+        )
+      })}
     </ul>
     </section>}
     </>
@@ -149,19 +156,24 @@ export function Appointment({ patient, schedule }) {
   const { t, formatDate } = useLanguage()
   const index = visitIndex(patient.visits.at(-1)?.month ?? 0) + 1
   const [editing, setEditing] = useState(false)
+  const [confirmed, setConfirmed] = useState(false)
   const editLabel = t(editing ? 'Conferma modifica' : 'Modifica appuntamento')
   const cancelLabel = t(editing ? 'Annulla modifica' : 'Elimina appuntamento')
   const dates = visitDates(patient, index)
   if (!dates || patient.visits.length >= 48) return null
-  return <form className="appointment panel" onSubmit={event => {
+  return <form className="appointment panel" data-confirmed={Boolean(dates.booked && confirmed)} onSubmit={event => {
     event.preventDefault()
     if (dates.booked && !editing) return
     schedule(event.currentTarget.elements.appointment.value)
     setEditing(false)
+    setConfirmed(true)
   }}>
     <div>
       <h2>{t('Prossimo appuntamento')} · {visitLabel(t, visitMonth(index))}</h2>
-      <p role="status">{t(dates.booked ? 'Appuntamento fissato' : 'Data stimata')} · {formatDate(dates.date)}</p>
+      <p role="status" className="appointment-status" data-booked={Boolean(dates.booked)}>
+        {dates.booked && <span className="appointment-check"><Icon name="check" size={16} /></span>}
+        <span>{t(dates.booked ? 'Appuntamento fissato' : 'Data stimata')} · {formatDate(dates.date)}</span>
+      </p>
     </div>
     <div className="field">
       <label htmlFor="appointment">{t('Data appuntamento')}</label>
@@ -170,11 +182,20 @@ export function Appointment({ patient, schedule }) {
     </div>
     {dates.booked ? <div className="appointment-actions">
       <button key={editLabel} className="primary" type={editing ? 'submit' : 'button'}
-        aria-label={editLabel} title={editLabel} onClick={editing ? undefined : () => setEditing(true)}>
+        aria-label={editLabel} title={editLabel} onClick={editing ? undefined : () => {
+          setConfirmed(false)
+          setEditing(true)
+        }}>
         <Icon name={editing ? 'check' : 'pencil'} />
       </button>
       <button className="secondary" type="button" aria-label={cancelLabel} title={cancelLabel}
-        onClick={() => editing ? setEditing(false) : schedule(null)}>
+        onClick={() => {
+          if (editing) setEditing(false)
+          else {
+            setConfirmed(false)
+            schedule(null)
+          }
+        }}>
         <Icon name={editing ? 'close' : 'trash'} />
       </button>
     </div> : <button className="primary">{t('Fissa appuntamento')}</button>}
@@ -185,6 +206,9 @@ export function TreatmentReport({ patient, schedule, temporal, retry, back, dire
   const { t, formatDate, numberFormat } = useLanguage()
   const { values, visits, result } = patient
   const hasPlan = patient.status === 'approved'
+  const decision = hasPlan
+    ? (patient.continuing ? 'Trattamento proseguito' : 'Trattamento avviato')
+    : statuses[patient.status]
   const last = visits.at(-1)
   const data = temporal.data
   const next = data?.forecast[0]
@@ -196,7 +220,9 @@ export function TreatmentReport({ patient, schedule, temporal, retry, back, dire
         <button className="secondary back-button" aria-label={t('Tutti i pazienti')} onClick={directory}><Icon name="back" /></button>
         <h1>{t('Resoconto trattamento')}</h1>
       </div>
-      <button type="button" className="secondary" onClick={back}><Icon name="back" /> {t('Torna ai risultati')}</button>
+      <div className="intro-actions">
+        <button type="button" className="secondary" onClick={back}>{t('Torna ai risultati')}</button>
+      </div>
     </div>
     <section className="panel report">
       <div className="patient-line">
@@ -206,14 +232,20 @@ export function TreatmentReport({ patient, schedule, temporal, retry, back, dire
         <div><span>{t('Ultima visita')}</span><strong>{visitLabel(t, last?.month ?? 0)}</strong></div>
         <div><span>{t('Eosinofili')}</span><strong>{format(last?.value ?? values.eosinophils)} <small>{unit}</small></strong></div>
       </div>
-      <dl className="report-facts">
-        <div><dt>{t('Piano terapeutico')}</dt><dd>{hasPlan ? 'Dupilumab' : t(statuses[patient.status])}</dd></div>
-        {hasPlan && <>
+      <section className="report-decision" data-status={patient.status} aria-labelledby="report-decision-title">
+        <span className="report-decision-icon"><Icon name={hasPlan ? 'check' : 'close'} size={22} /></span>
+        <div>
+          <h3 id="report-decision-title">{t('Decisione del medico')}</h3>
+          <strong>{t(decision)}</strong>
+          {patient.status === 'interrupted' && patient.stopDate &&
+            <p>{t('Data di interruzione')} · {formatDate(patient.stopDate)}</p>}
+        </div>
+      </section>
+      {hasPlan && <dl className="report-facts">
+          <div><dt>{t('Piano terapeutico')}</dt><dd>Dupilumab</dd></div>
           <div><dt>{t('Data di inizio')}</dt><dd>{formatDate(patient.startDate)}</dd></div>
           <div><dt>{t('Unità al mese')}</dt><dd>{patient.units}</dd></div>
-        </>}
-        <div><dt>{t('Decisione')}</dt><dd>{t(hasPlan ? (patient.continuing ? 'Prosegui trattamento' : 'Inizia trattamento') : (patient.status === 'interrupted' ? 'Non proseguire' : 'Non iniziare'))}</dd></div>
-      </dl>
+      </dl>}
       <div className="report-forecasts">
         {!last && <ForecastCard title={t('Predizione binaria da T0') + ' · ' + result.target.months + ' ' + t('mesi')}
           detail={`T0–T${result.target.lastVisit} · ${t('Soglia')} ${format(result.target.threshold)} ${unit}`}

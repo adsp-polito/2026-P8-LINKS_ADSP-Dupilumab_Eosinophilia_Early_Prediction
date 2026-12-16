@@ -101,6 +101,7 @@
 .stock-costs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 16px 0; row-gap: 16px; }
 .stock-costs div { padding: 0 20px; }
 .stock-costs div + div { border-left: 1px solid var(--line); }
+.stock-costs .past-consumption { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--line); padding-top: 12px; }
 .stock-costs dt, .row-cost, .order-cost { color: var(--muted); font-size: .82rem; }
 .stock-costs dd, .order-cost strong { display: block; margin-top: 4px; font-size: 1.1rem; font-weight: 650; color: var(--accent-strong); }
 .row-cost { display: block; margin-top: 3px; }

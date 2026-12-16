@@ -8,6 +8,10 @@ import { StockChart } from './StockChart'
 
 const orderStatuses = { draft: 'Bozza', ordered: 'In arrivo', received: 'Ricevuto' }
 
+function isResourceSummary(data) {
+  return Array.isArray(data?.plans) && Number.isSafeInteger(data.consumed) && data.consumed >= 0
+}
+
 export function Manager({ orders, setOrders, stock, setStock, today }) {
   const { t, locale, numberFormat, formatDate } = useLanguage()
   const [horizon, setHorizon] = useState(6)
@@ -22,10 +26,11 @@ export function Manager({ orders, setOrders, stock, setStock, today }) {
   const main = useRef(null)
   const orderQuantity = useRef(null)
   useEffect(() => { main.current.focus() }, [])
-  const [plans, setPlans] = useState(null)
-  const offline = usePlanSync('/api/resources/plans', setPlans)
-  const original = projectStock({ plans: plans ?? [], orders, stock, months })
-  const approved = plans?.reduce((sum, plan) => sum + plan.count, 0)
+  const [summary, setSummary] = useState(null)
+  const offline = usePlanSync('/api/resources/plans', setSummary, isResourceSummary)
+  const plans = summary?.plans ?? []
+  const original = projectStock({ plans, orders, stock, months })
+  const approved = plans.reduce((sum, plan) => sum + plan.count, 0)
   const month = delivery || original.find(row => row.balance < 0)?.key || months[0].key
   const units = Number(quantity)
   const valid = Number.isInteger(units) && units > 0 && units <= 99999
@@ -82,7 +87,7 @@ export function Manager({ orders, setOrders, stock, setStock, today }) {
         </div>
       </div>
       {offline && <p role="alert" className="error">{t('Sincronizzazione non disponibile. I dati potrebbero non essere aggiornati.')}</p>}
-      {!plans ? !offline && <p role="status">{t('Caricamento dei piani…')}</p> : <>
+      {!summary ? !offline && <p role="status">{t('Caricamento dei piani…')}</p> : <>
       <dl className="stock-summary">
         <div className="panel">
           <dt>{t('Scorte disponibili')}<Icon name="stock" /></dt>
@@ -110,6 +115,10 @@ export function Manager({ orders, setOrders, stock, setStock, today }) {
         <div><dt>{t('Valore in magazzino')}</dt><dd>{cost(stock)}</dd></div>
         <div><dt>{t('Fabbisogno')} · {duration(horizon)}</dt><dd>{cost(totalDemand)}</dd></div>
         <div><dt>{t('Consegne attese')} · {duration(horizon)}</dt><dd>{cost(totalIncoming)}</dd></div>
+        <div className="past-consumption">
+          <dt>{t('Fiale consumate prima delle interruzioni')}</dt>
+          <dd>{format(summary.consumed)} {t('unità')} · {cost(summary.consumed)}</dd>
+        </div>
       </dl>
       <div className="stock-analysis">
         <StockChart rows={projection} original={original} shortage={shortage} simulating={valid} />

@@ -1,4 +1,4 @@
-import { visitDates } from '../src/visits.js'
+import { decisionDate, visitDates } from '../src/visits.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { predict, predictTemporal } from '../src/prediction.js'
@@ -46,7 +46,7 @@ test('follow-up uses the latest measurements, demographic data and separate eosi
   assert.equal(request.baseline.weight, 74)
   assert.equal(request.baseline.act, 12)
   assert.equal(request.baseline.neutrophils, null)
-  assert.equal(request.baseline.eosinophils, 0.15)
+  assert.equal(request.baseline.eosinophils, Number(demoCases[1].baseline.eosinophils))
   assert.deepEqual(request.visits, [{ month: 1, eosinophils: 0.6 }, { month: 3, eosinophils: 0.7 }])
 })
 
@@ -65,12 +65,13 @@ test('dates respect month ends, appointments, skipped visits and the last visit 
 })
 
 test('demo profiles include all baseline fields and known comorbidities', () => {
-  for (const { baseline, followUp } of Object.values(demoCases)) {
+  for (const { baseline } of Object.values(demoCases)) {
     assert.ok(Object.values(toBaseline(baseline)).every(value => value !== null))
     assert.equal(baseline.comorbidities.split(',').length, Number(baseline.comorbidityCount))
     assert.ok(Number(baseline.eosinophils) < 0.5)
-    if (followUp) assert.ok(Number(followUp.eosinophils) > 0 && Number(followUp.eosinophils) < 0.5)
   }
+  assert.ok(Number(demoCases[1].followUp.eosinophils) > 0 && Number(demoCases[1].followUp.eosinophils) < 0.5)
+  assert.ok(Number(demoCases[3].followUp.eosinophils) > 0.4 && Number(demoCases[3].followUp.eosinophils) < 0.5)
 })
 
 test('only an existing treatment that has started can be interrupted', () => {
@@ -81,6 +82,15 @@ test('only an existing treatment that has started can be interrupted', () => {
   assert.equal(treatmentStatus(active, false, today), 'interrupted')
   assert.equal(treatmentStatus({ status: 'interrupted' }, false, today), 'interrupted')
   assert.equal(treatmentStatus({ status: 'interrupted' }, true, today), 'approved')
+})
+
+test('the treatment decision uses the visit date, including month-end estimates', () => {
+  const patient = { baselineDate: '2024-01-31', visits: [{ month: 1, date: '2024-02-26' }] }
+  assert.equal(decisionDate(patient, patient.baselineDate, '2024-04-01'), '2024-02-26')
+  patient.visits[0].date = ''
+  assert.equal(decisionDate(patient, patient.baselineDate, '2024-04-01'), '2024-02-29')
+  assert.equal(decisionDate(patient, patient.baselineDate, '2024-02-20'), '2024-02-20')
+  assert.equal(decisionDate(null, patient.baselineDate, '2024-04-01'), '2024-01-31')
 })
 
 test('a simulation affects only projected balances from the selected month onward', () => {

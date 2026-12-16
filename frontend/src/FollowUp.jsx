@@ -17,7 +17,9 @@ const groups = [
 
 export function FollowUp({ patient, today, save, back, change }) {
   const { t, formatDate, numberFormat } = useLanguage()
-  const last = patient.visits.at(-1)
+  const editedVisit = patient.draft?.editing ? patient.visits.at(-1) : null
+  const visits = editedVisit ? patient.visits.slice(0, -1) : patient.visits
+  const last = visits.at(-1)
   const previous = last?.month ?? 0
   const first = visitIndex(previous) + 1
   const example = demoCases[patient.demoId]
@@ -27,13 +29,14 @@ export function FollowUp({ patient, today, save, back, change }) {
   ) } = patient.draft ?? {}
   const month = visitMonth(Number(index))
   const next = visitMonth(Number(index) + 1)
-  const dates = visitDates(patient, Number(index))
+  const dates = visitDates(editedVisit ? { ...patient, visits, appointment: null } : patient, Number(index))
   const date = enteredDate ?? dates?.date ?? ''
   const valid = Boolean(dates) && next !== null
-  const estimated = enteredDate === undefined && dates && !dates.booked
+  const estimated = editedVisit && enteredDate === editedVisit.date
+    ? editedVisit.estimated : enteredDate === undefined && dates && !dates.booked
   const serial = date => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7))
   const mismatch = date && serial(date) - serial(patient.baselineDate) !== month
-  const full = patient.visits.length >= 48
+  const full = visits.length >= 48
 
   return <>
     <div className="page-heading doctor-heading">
@@ -41,7 +44,7 @@ export function FollowUp({ patient, today, save, back, change }) {
         <button className="secondary back-button" aria-label={t('Tutti i pazienti')} onClick={back}><Icon name="back" /></button>
         <div><h1>{t('Visita di follow-up')}</h1><p>{patientName(t, patient)} · T0 · {formatDate(patient.baselineDate)}</p></div>
       </div>
-      {example?.followUp && first === 1 && <button type="button" className="secondary"
+      {!editedVisit && example?.followUp && first === 1 && <button type="button" className="secondary"
         onClick={() => change({ index: '1', date: index === '1' ? enteredDate : undefined, values: example.followUp })}>
         <Icon name="sheet" size={17} /> {patientName(t, patient)}
       </button>}
@@ -50,7 +53,7 @@ export function FollowUp({ patient, today, save, back, change }) {
       <aside className="panel timeline">
         <h2>{t('Storico visite')}</h2>
         <p>{t('Eosinofili')} · {t('× 10³ cellule/µL')}</p>
-        <ol>{[{ month: 0, date: patient.baselineDate, value: patient.values.eosinophils }, ...patient.visits].map(item =>
+        <ol>{[{ month: 0, date: patient.baselineDate, value: patient.values.eosinophils }, ...visits].map(item =>
           <li key={item.month}><span>{visitLabel(t, item.month)}{item.date && <small>{formatDate(item.date)}{item.estimated && ' · ' + t('Data stimata')}</small>}</span>
             <strong>{numberFormat.format(item.value)}</strong></li>)}</ol>
       </aside>
@@ -58,7 +61,7 @@ export function FollowUp({ patient, today, save, back, change }) {
       <form className="panel follow-form" onSubmit={event => {
         event.preventDefault()
         if (valid && !mismatch) {
-          const decision = month === 1 && values === example?.followUp ? example.continueTreatment : undefined
+          const decision = !editedVisit && month === 1 && values === example?.followUp ? example.continueTreatment : undefined
           save({ month, date, estimated, values, value: Number(values.eosinophils) }, decision)
         }
       }}>
@@ -67,7 +70,7 @@ export function FollowUp({ patient, today, save, back, change }) {
           <div className="fields">
             <div className="field">
               <label htmlFor="follow-index">{t('Numero visita T')} *</label>
-              <input id="follow-index" type="number" min={first} required value={index}
+              <input id="follow-index" type="number" min={first} required value={index} readOnly={Boolean(editedVisit)}
                 onChange={event => { change({ index: event.target.value, values }) }} />
             </div>
             <div className="field">
@@ -78,7 +81,7 @@ export function FollowUp({ patient, today, save, back, change }) {
                 onChange={event => {
                   const value = event.target.value
                   const i = visitIndex(serial(value) - serial(patient.baselineDate))
-                  change({ index: value && i >= first ? String(i) : index, date: value, values })
+                  change({ index: !editedVisit && value && i >= first ? String(i) : index, date: value, values })
                 }} />
             </div>
           </div>

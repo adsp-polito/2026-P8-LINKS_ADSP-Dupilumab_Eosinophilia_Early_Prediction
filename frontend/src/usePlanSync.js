@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-export function usePlanSync(url, onData) {
+export function usePlanSync(url, onData, isValid = Array.isArray) {
   const [offline, setOffline] = useState(false)
   useEffect(() => {
     if (!url) return
@@ -15,7 +15,7 @@ export function usePlanSync(url, onData) {
         })
         if (!response.ok) throw new Error()
         const data = await response.json()
-        if (!Array.isArray(data)) throw new Error()
+        if (!isValid(data)) throw new Error()
         if (controller.signal.aborted) return
         onData(data)
         setOffline(false)
@@ -33,7 +33,7 @@ export function usePlanSync(url, onData) {
       clearInterval(timer)
       window.removeEventListener('focus', refresh)
     }
-  }, [url, onData])
+  }, [url, onData, isValid])
 
   return offline
 }
