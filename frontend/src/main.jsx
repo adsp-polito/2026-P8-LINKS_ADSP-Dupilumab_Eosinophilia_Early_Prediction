@@ -226,7 +226,7 @@ function Doctor({ saving, setSaving, active, patients, setPatients, today }) {
     const changes = {
       draft: null, demoId,
       continuing: following && plan.start && activePatient.status === 'approved',
-      appointment: activePatient?.baselineDate === baselineDate ? activePatient.appointment : null,
+      appointment: plan.start && activePatient?.baselineDate === baselineDate ? activePatient.appointment : null,
       status: treatmentStatus(activePatient, plan.start, today), values, result, baselineDate,
       startDate: plan.start ? plan.startDate : null,
       units: plan.start ? Number(plan.units) : 0,
@@ -248,6 +248,7 @@ function Doctor({ saving, setSaving, active, patients, setPatients, today }) {
   }
 
   function schedule(appointment) {
+    if (view === 'report' ? activePatient?.status !== 'approved' : !plan.start) return
     updatePatient({ appointment })
   }
 
@@ -361,7 +362,7 @@ function Doctor({ saving, setSaving, active, patients, setPatients, today }) {
         <PatientPlans plan={plan} baselineDate={baselineDate} patient={activePatient?.status === 'draft' ? null : activePatient}
           changePlan={change => setPlan({ ...plan, ...change })} save={savePatient} showReport={() => { keepDraft(); openPatient(activePatient, 'report') }} />
         {saveError && <p className="error" role="alert">{t('Piano non salvato. Controlla il server e riprova.')}</p>}
-        {following && <Appointment patient={activePatient} schedule={schedule} />}
+        {following && plan.start && <Appointment patient={activePatient} schedule={schedule} />}
         </>}
         </>}
         {patientToDelete && <DeleteDialog title={t('Eliminare il paziente e il relativo piano?')}

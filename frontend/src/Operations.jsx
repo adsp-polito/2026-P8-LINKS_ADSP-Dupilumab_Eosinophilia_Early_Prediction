@@ -225,7 +225,7 @@ export function TreatmentReport({ patient, schedule, temporal, retry, back, dire
             ? <>{t('Previsione temporale non disponibile.')} <button className="secondary" onClick={retry}>{t('Riprova il calcolo')}</button></>
             : t('Calcolo della traiettoria in corso…')}</div>}
       </div>
-      <Appointment patient={patient} schedule={schedule} />
+      {hasPlan && <Appointment patient={patient} schedule={schedule} />}
       <button type="button" className="primary report-return" onClick={directory}>{t('Torna ai Pazienti')}</button>
     </section>
   </>

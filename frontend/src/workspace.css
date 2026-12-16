@@ -114,6 +114,9 @@
 .data-table thead th { background: #edf7f7; color: var(--muted); font-size: .78rem; }
 .actions .required-note { margin-right: auto; color: var(--muted); font-size: .8rem; }
 .form-error { flex-basis: 100%; margin: 0; color: #854310; }
+.result-summary .result-head { background: var(--accent-strong); color: var(--surface); }
+.result-summary .result-icon { background: #ffffff24; color: var(--surface); }
+.result-summary[data-ready="true"] .result-body { background: var(--surface); }
 .result-summary .result-body { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 20px; min-height: 0; }
 .result-summary .result-value strong { max-width: none; margin: 0; }
 .result-summary-meta { display: flex; flex-wrap: wrap; gap: 12px 25px; }
