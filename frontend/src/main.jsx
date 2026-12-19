@@ -1,16 +1,17 @@
 import { LanguageProvider, useLanguage } from './language'
 import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { flushSync } from 'react-dom'
 import { demoCases, patientName } from './demoCases'
 import { sections, toBaseline } from './fields'
 import { predict } from './prediction'
 import { useForecast } from './useForecast'
 import { DeleteDialog } from './DeleteDialog'
 import { Manager } from './Manager'
-import { Appointment, Access, PatientPlans, SavedPatients, TreatmentReport } from './Operations'
+import { Access, PatientPlans, SavedPatients, TreatmentReport } from './Operations'
 import { PredictionDetails } from './PredictionDetails'
 import { usePlanSync } from './usePlanSync'
-import { localDate, planningMonths, reconcilePlans, treatmentStatus } from './planning'
+import { localDate, reconcilePlans, treatmentStatus } from './planning'
 import { decisionDate, visitIndex } from './visits'
 import './styles.css'
 import './workspace.css'
@@ -56,6 +57,7 @@ function savedPlan(patient) {
 function Doctor({ saving, setSaving, active, patients, setPatients, today, directoryAction, demoSession }) {
   const { t } = useLanguage()
   const [view, setView] = useState('directory')
+  const [confirmedPlan, setConfirmedPlan] = useState(false)
   const [step, setStep] = useState(0)
   const [values, setValues] = useState({})
   const [result, setResult] = useState(null)
@@ -117,6 +119,7 @@ function Doctor({ saving, setSaving, active, patients, setPatients, today, direc
 
   function openPatient(patient, destination = 'sheet') {
     cancelPrediction()
+    setConfirmedPlan(false)
     const draft = destination === 'sheet' ? patient.draft : null
     const sheet = draft?.view === 'sheet' ? draft : patient
     setSaveError(false)
@@ -193,14 +196,12 @@ function Doctor({ saving, setSaving, active, patients, setPatients, today, direc
 
   function loadCase(id) {
     const example = demoCases[id]
-    const previous = planningMonths(today, 'it-IT', 1, -1)[0].key
-    const day = String(Math.min(Number(today.slice(8)), 28)).padStart(2, '0')
-    const date = previous + '-' + day
+    const date = today.slice(0, 7) + '-01'
     newId.current = null
     setSaveError(false)
     setDemoId(id)
     setBaselineDate(date)
-    setPlan({ start: example.start, startDate: today.slice(0, 7) + '-01', units: defaultUnits })
+    setPlan({ start: example.start, startDate: date, units: defaultUnits })
     replaceValues(example.baseline)
     navigate(0)
   }
@@ -244,7 +245,7 @@ function Doctor({ saving, setSaving, active, patients, setPatients, today, direc
     }
   }
 
-  async function savePatient() {
+  async function savePatient(keepPlan = false) {
     if (saving) return
     const id = selectedId ?? (newId.current ??= crypto.randomUUID())
     const visitDate = decisionDate(activePatient, baselineDate, today)
@@ -263,11 +264,23 @@ function Doctor({ saving, setSaving, active, patients, setPatients, today, direc
       setSaveError(true)
       return
     }
-    setPatients(previous => selectedId
-      ? previous.map(patient => patient.id === id ? { ...patient, ...changes } : patient)
-      : [...previous, { id, number: (previous.at(-1)?.number ?? 0) + 1, visits: [], ...changes }])
-    setSelectedId(id)
-    setView('report')
+    function showReport() {
+      setPatients(previous => selectedId
+        ? previous.map(patient => patient.id === id ? { ...patient, ...changes } : patient)
+        : [...previous, { id, number: (previous.at(-1)?.number ?? 0) + 1, visits: [], ...changes }])
+      setSelectedId(id)
+      setConfirmedPlan(keepPlan === true)
+      setView('report')
+    }
+
+    if (document.startViewTransition && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+      document.startViewTransition(() => {
+        flushSync(showReport)
+        window.scrollTo(0, 0)
+      })
+    } else {
+      showReport()
+    }
   }
 
   function updatePatient(changes) {
@@ -275,7 +288,7 @@ function Doctor({ saving, setSaving, active, patients, setPatients, today, direc
   }
 
   function schedule(appointment) {
-    if (view === 'report' ? activePatient?.status !== 'approved' : !plan.start) return
+    if (view !== 'report' || activePatient?.status !== 'approved') return
     updatePatient({ appointment })
   }
 
@@ -307,7 +320,7 @@ function Doctor({ saving, setSaving, active, patients, setPatients, today, direc
 
   return (
       <main inert={saving} className="shell doctor" id={active ? 'main' : undefined} ref={doctorPage} tabIndex={-1} hidden={!active}>
-        {view === 'followup' ? <FollowUp patient={activePatient} today={today}
+        {view === 'followup' ? <FollowUp patient={activePatient}
           back={leaveSheet} change={draft => updatePatient({ draft: { ...activePatient.draft, ...draft, view: 'followup' } })} save={(visit, decision) => {
             if (decision !== undefined) setPlan({ ...plan, start: decision })
             const editing = activePatient.draft?.editing
@@ -316,7 +329,7 @@ function Doctor({ saving, setSaving, active, patients, setPatients, today, direc
             updatePatient({ draft: null, appointment, visits: [...visits, visit] })
             setView('sheet')
           }} />
-          : view === 'report' ? <TreatmentReport patient={activePatient} schedule={schedule} {...forecast}
+          : view === 'report' ? <TreatmentReport patient={activePatient} confirmedPlan={confirmedPlan} schedule={schedule} {...forecast}
             back={() => openPatient(activePatient)} directory={leaveSheet} />
           : view !== 'sheet' ? <SavedPatients offline={offline} patients={patients} edit={openPatient} remove={setPatientToDelete} deleteError={deleteError}
             create={() => newPatient()} /> : <>
@@ -391,7 +404,6 @@ function Doctor({ saving, setSaving, active, patients, setPatients, today, direc
         <PatientPlans plan={plan} baselineDate={baselineDate} patient={activePatient?.status === 'draft' ? null : activePatient}
           changePlan={change => setPlan({ ...plan, ...change })} save={savePatient} showReport={() => { keepDraft(); openPatient(activePatient, 'report') }} />
         {saveError && <p className="error" role="alert">{t('Piano non salvato. Controlla il server e riprova.')}</p>}
-        {following && plan.start && <Appointment patient={activePatient} schedule={schedule} />}
         </>}
         </>}
         {patientToDelete && <DeleteDialog title={t('Eliminare il paziente e il relativo piano?')}

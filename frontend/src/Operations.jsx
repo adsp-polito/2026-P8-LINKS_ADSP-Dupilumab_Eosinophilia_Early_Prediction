@@ -97,6 +97,7 @@ export function SavedPatients({ offline, patients, edit, create, remove, deleteE
 export function PatientPlans({ plan, baselineDate, changePlan, save, patient, showReport }) {
   const { t } = useLanguage()
   const ongoing = patient?.visits.length && patient.status === 'approved'
+  const keepPlan = ongoing && plan.startDate === patient.startDate && Number(plan.units) === patient.units
   return (
     <section className="panel decision" aria-labelledby="plans-heading">
       <div className="decision-head">
@@ -120,7 +121,7 @@ export function PatientPlans({ plan, baselineDate, changePlan, save, patient, sh
       </div>}
       {plan.start && <form className="dosage-card" onSubmit={event => {
         event.preventDefault()
-        save()
+        save(keepPlan)
       }}>
         <h3>{t('Dosaggio')}</h3>
         <div className="plan-form">
@@ -135,7 +136,8 @@ export function PatientPlans({ plan, baselineDate, changePlan, save, patient, sh
               onChange={event => changePlan({ units: event.target.value })} />
           </div>
           <button type="submit" className="primary">
-            {t(patient ? 'Aggiorna piano' : 'Salva piano')} <Icon name="arrow" />
+            {t(keepPlan ? 'Continua con il piano attuale' : patient ? 'Aggiorna piano' : 'Salva piano')}
+            <Icon name={keepPlan ? 'check' : 'arrow'} />
           </button>
         </div>
       </form>}
@@ -152,7 +154,7 @@ function ForecastCard({ title, detail, exceeds }) {
   </div>
 }
 
-export function Appointment({ patient, schedule }) {
+function Appointment({ patient, schedule }) {
   const { t, formatDate } = useLanguage()
   const index = visitIndex(patient.visits.at(-1)?.month ?? 0) + 1
   const [editing, setEditing] = useState(false)
@@ -202,7 +204,7 @@ export function Appointment({ patient, schedule }) {
   </form>
 }
 
-export function TreatmentReport({ patient, schedule, temporal, retry, back, directory }) {
+export function TreatmentReport({ patient, confirmedPlan, schedule, temporal, retry, back, directory }) {
   const { t, formatDate, numberFormat } = useLanguage()
   const { values, visits, result } = patient
   const hasPlan = patient.status === 'approved'
@@ -232,11 +234,13 @@ export function TreatmentReport({ patient, schedule, temporal, retry, back, dire
         <div><span>{t('Ultima visita')}</span><strong>{visitLabel(t, last?.month ?? 0)}</strong></div>
         <div><span>{t('Eosinofili')}</span><strong>{format(last?.value ?? values.eosinophils)} <small>{unit}</small></strong></div>
       </div>
-      <section className="report-decision" data-status={patient.status} aria-labelledby="report-decision-title">
+      <section className="report-decision" data-status={patient.status} data-confirmed={confirmedPlan}
+        aria-labelledby="report-decision-title">
         <span className="report-decision-icon"><Icon name={hasPlan ? 'check' : 'close'} size={22} /></span>
         <div>
           <h3 id="report-decision-title">{t('Decisione del medico')}</h3>
           <strong>{t(decision)}</strong>
+          {confirmedPlan && <p role="status">{t('Piano attuale confermato')}</p>}
           {patient.status === 'interrupted' && patient.stopDate &&
             <p>{t('Data di interruzione')} · {formatDate(patient.stopDate)}</p>}
         </div>

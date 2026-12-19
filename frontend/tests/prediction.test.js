@@ -1,4 +1,4 @@
-import { decisionDate, visitDates } from '../src/visits.js'
+import { daysBetweenVisits, decisionDate, visitDates } from '../src/visits.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { predict, predictTemporal } from '../src/prediction.js'
@@ -65,6 +65,9 @@ test('December includes both allocations and January includes only the active pl
 })
 
 test('dates respect month ends, appointments, skipped visits and the last visit day', () => {
+  assert.equal(daysBetweenVisits('2026-12-01', '2026-12-16'), 15)
+  assert.equal(daysBetweenVisits('2026-12-16', '2027-01-03'), 18)
+  assert.equal(daysBetweenVisits('', '2027-01-03'), null)
   const patient = { baselineDate: '2024-01-31', visits: [] }
   assert.equal(visitDates(patient, 1).date, '2024-02-29')
   patient.appointment = '2024-02-12'
@@ -101,6 +104,7 @@ test('only an existing treatment that has started can be interrupted', () => {
 test('the treatment decision uses the visit date, including month-end estimates', () => {
   const patient = { baselineDate: '2024-01-31', visits: [{ month: 1, date: '2024-02-26' }] }
   assert.equal(decisionDate(patient, patient.baselineDate, '2024-04-01'), '2024-02-26')
+  assert.equal(decisionDate(patient, patient.baselineDate, '2024-02-20'), '2024-02-26')
   patient.visits[0].date = ''
   assert.equal(decisionDate(patient, patient.baselineDate, '2024-04-01'), '2024-02-29')
   assert.equal(decisionDate(patient, patient.baselineDate, '2024-02-20'), '2024-02-20')

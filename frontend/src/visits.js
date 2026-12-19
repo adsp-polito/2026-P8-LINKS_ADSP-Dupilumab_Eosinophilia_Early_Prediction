@@ -19,11 +19,17 @@ export const visitLabel = (t, month) => `T${visitIndex(month)} · ${t('mese')} $
 export const calendar = t => months.map(month => visitLabel(t, month)).join(', ') +
   `, ${t('poi ogni')} ${interval} ${t('mesi')}.`
 
+export function daysBetweenVisits(previousDate, date) {
+  if (!previousDate || !date) return null
+  return (Date.parse(date) - Date.parse(previousDate)) / 86_400_000
+}
+
 export function decisionDate(patient, baselineDate, today) {
   const visit = patient?.visits.at(-1)
   if (!visit) return baselineDate
+  if (visit.date) return visit.date
   const previous = { ...patient, visits: patient.visits.slice(0, -1) }
-  const date = visit.date || visitDates(previous, visitIndex(visit.month))?.estimate || today
+  const date = visitDates(previous, visitIndex(visit.month))?.estimate || today
   return date <= today ? date : today
 }
 

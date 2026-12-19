@@ -272,18 +272,18 @@
 .appointment-status[data-booked="true"] { color: #176447; font-weight: 650; }
 .appointment-check { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 50%; background: #dff4e8; }
 @media (prefers-reduced-motion: no-preference) {
-  .appointment[data-confirmed="true"] { animation: appointment-confirm 850ms ease-out; }
-  .appointment[data-confirmed="true"] .appointment-check { animation: appointment-check-in 420ms ease-out; }
+  :is(.appointment, .report-decision)[data-confirmed="true"] { animation: confirm-highlight 850ms ease-out; }
+  [data-confirmed="true"] :is(.appointment-check, .report-decision-icon) { animation: confirm-check-in 420ms ease-out; }
   .appointment[data-confirmed="true"] .appointment-check path {
     stroke-dasharray: 1;
     animation: trace-result 300ms ease-out 90ms backwards;
   }
 }
-@keyframes appointment-confirm {
+@keyframes confirm-highlight {
   from { box-shadow: inset 0 0 0 2px #56ad82, 0 0 0 4px #bde8cf; }
   to { box-shadow: inset 0 0 0 0 transparent, 0 0 0 9px transparent; }
 }
-@keyframes appointment-check-in {
+@keyframes confirm-check-in {
   0% { opacity: 0; scale: .65; }
   65% { opacity: 1; scale: 1.15; }
   100% { scale: 1; }
